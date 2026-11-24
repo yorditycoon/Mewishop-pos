@@ -1,0 +1,3750 @@
+import { createContext, FormEvent, useContext, useEffect, useMemo, useState } from "react";
+import { projectId, publicAnonKey } from "../utils/supabase/info";
+import {
+  connectHardware,
+  defaultHardwareSettings,
+  disconnectHardware,
+  hardwareConnected,
+  loadHardwareSettings,
+  openCashDrawer,
+  printProductLabels,
+  printReceipt,
+  saveHardwareSettings,
+  type HardwareSettings,
+} from "./hardware";
+
+type Role = "owner" | "manager" | "cashier";
+type Language = "en" | "am";
+type Screen =
+  | "dashboard"
+  | "receiving"
+  | "inventory"
+  | "cashier"
+  | "expenses"
+  | "merchants"
+  | "staff"
+  | "sessions"
+  | "hardware";
+type Product = {
+  id: string;
+  barcode: string;
+  name: string;
+  category: string;
+  type: "variant" | "quantity";
+  size?: string;
+  color?: string;
+  quantity: number;
+  lowAt: number;
+  cost?: number;
+  price: number;
+  merchantId?: string;
+};
+type Sale = {
+  id: string;
+  at: string;
+  cashier: string;
+  method: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  profit?: number;
+  items: { productId: string; name: string; quantity: number; price: number }[];
+};
+type Merchant = {
+  id: string;
+  name: string;
+  contact: string;
+  phone: string;
+  address?: string;
+  paymentTerms?: string;
+  notes?: string;
+  balance: number;
+  paid: number;
+};
+type History = {
+  id: string;
+  at: string;
+  type: string;
+  title: string;
+  detail: string;
+  actor?: string;
+  amount?: number;
+};
+type StaffMember = {
+  id: string;
+  name: string;
+  username: string;
+  role: Role;
+  status: "active" | "invited";
+  createdAt: string;
+  lastActive?: string;
+};
+type Expense = {
+  id: string;
+  date: string;
+  description: string;
+  category: string;
+  merchant: string;
+  amount: number;
+  method: "Cash" | "Card" | "Bank transfer";
+  classification: "operating" | "asset";
+  receiptNumber?: string;
+  notes?: string;
+  status: "approved" | "pending";
+  createdBy: string;
+  createdAt: string;
+};
+type State = {
+  products: Product[];
+  sales: Sale[];
+  merchants: Merchant[];
+  history: History[];
+  staff: StaffMember[];
+  expenses: Expense[];
+};
+
+const api = `https://${projectId}.supabase.co/functions/v1/make-server-162f7927`;
+const formatAmount = (n: number) =>
+  new Intl.NumberFormat("en-AE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(n));
+const moneyText = (n: number) => `${n < 0 ? "−" : ""}د.إ ${formatAmount(n)}`;
+
+function DirhamMark() {
+  return <span className="dirham-mark" aria-hidden="true" />;
+}
+
+function Money({ value }: { value: number }) {
+  return (
+    <span
+      className="inline-flex items-baseline gap-[.28em] whitespace-nowrap"
+      aria-label={`${value} UAE dirhams`}
+    >
+      {value < 0 && <span>−</span>}
+      <DirhamMark />
+      <span>{formatAmount(value)}</span>
+    </span>
+  );
+}
+const dateTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+
+const fallback: State = {
+  products: [],
+  sales: [],
+  merchants: [],
+  history: [],
+  staff: [],
+  expenses: [],
+};
+let requestStaff = { name: "Elena Ortiz", username: "elena" };
+
+const amharic: Record<string, string> = {
+  Overview: "አጠቃላይ",
+  Receiving: "ዕቃ መቀበያ",
+  Inventory: "የዕቃ ዝርዝር",
+  "Point of sale": "መሸጫ",
+  "Expenses & assets": "ወጪዎች እና ንብረቶች",
+  "Merchants & history": "አቅራቢዎች እና ታሪክ",
+  "Staff management": "የሰራተኞች አስተዳደር",
+  "Session control": "የክፍለ ጊዜ ቁጥጥር",
+  Hardware: "መሣሪያዎች",
+  "Shop management": "የሱቅ አስተዳደር",
+  "Owner workspace": "የባለቤት የስራ ቦታ",
+  "Manager workspace": "የአስተዳዳሪ የስራ ቦታ",
+  "Cashier workspace": "የገንዘብ ተቀባይ የስራ ቦታ",
+  "Store open": "ሱቁ ክፍት ነው",
+  Switch: "ቀይር",
+  "Switch account": "መለያ ቀይር",
+  Notifications: "ማሳወቂያዎች",
+  "Mark all read": "ሁሉንም እንደተነበበ አድርግ",
+  "Open register": "መሸጫ ክፈት",
+  Revenue: "ገቢ",
+  "Merchandise cost": "የዕቃ ወጪ",
+  "Gross profit": "ጠቅላላ ትርፍ",
+  "Operating expenses": "የስራ ማስኬጃ ወጪ",
+  "Net operating profit": "የተጣራ ትርፍ",
+  "Asset purchases": "የንብረት ግዢ",
+  Transactions: "ግብይቶች",
+  "Low stock": "ዝቅተኛ ክምችት",
+  "Stock health": "የዕቃ ጤና",
+  "Sales rhythm": "የሽያጭ እንቅስቃሴ",
+  "Revenue composition": "የገቢ አወቃቀር",
+  "Revenue and cost trend": "የገቢ እና ወጪ አዝማሚያ",
+  "Top categories": "ከፍተኛ ምድቦች",
+  "Recent sales": "የቅርብ ጊዜ ሽያጭ",
+  "Choose reporting period": "የሪፖርት ጊዜ ይምረጡ",
+  Day: "ቀን",
+  Month: "ወር",
+  Year: "ዓመት",
+  Current: "አሁን",
+  Apply: "ተግብር",
+  "Receive stock": "ዕቃ ተቀበል",
+  "Receive items": "ዕቃዎችን ተቀበል",
+  "Shelf labels": "የመደርደሪያ መለያዎች",
+  "Print labels": "መለያዎችን አትም",
+  "Everything you carry": "በሱቁ ያሉ ዕቃዎች",
+  "Export inventory": "የዕቃ ዝርዝር ላክ",
+  "New sale": "አዲስ ሽያጭ",
+  "Current order": "የአሁኑ ትዕዛዝ",
+  "Ready to scan": "ለመቃኘት ዝግጁ",
+  Cash: "ጥሬ ገንዘብ",
+  Card: "ካርድ",
+  Total: "ጠቅላላ",
+  "Record purchase": "ግዢ መዝግብ",
+  "Operating expense ledger": "የስራ ማስኬጃ ወጪ መዝገብ",
+  "Shop asset register": "የሱቅ ንብረት መዝገብ",
+  "Register merchant": "አቅራቢ መዝግብ",
+  Merchants: "አቅራቢዎች",
+  "Activity history": "የእንቅስቃሴ ታሪክ",
+  "Staff accounts": "የሰራተኛ መለያዎች",
+  "Create an account": "መለያ ፍጠር",
+  "Create staff account": "የሰራተኛ መለያ ፍጠር",
+  "Current session": "የአሁኑ ክፍለ ጊዜ",
+  "Login history": "የመግቢያ ታሪክ",
+  "Switch staff account": "የሰራተኛ መለያ ቀይር",
+  "Access permissions": "የመዳረሻ ፈቃዶች",
+  "Good morning, Elena.": "እንደምን አደሩ፣ ኤሌና።",
+  "New delivery": "አዲስ ዕቃ",
+  "Stock room": "የዕቃ ማከማቻ",
+  "Register 01": "መሸጫ 01",
+  "Shop spending": "የሱቅ ወጪ",
+  Records: "መዝገቦች",
+  "Owner controls": "የባለቤት መቆጣጠሪያ",
+  "Delivery source": "የዕቃ ምንጭ",
+  "Item details": "የዕቃ ዝርዝር",
+  Pricing: "ዋጋ",
+  "Delivery summary": "የገቢ ዕቃ ማጠቃለያ",
+  "Record shop spending": "የሱቅ ወጪ መዝግብ",
+  "Your team": "የእርስዎ ቡድን",
+  "New supplier": "አዲስ አቅራቢ",
+  "Register a merchant": "አቅራቢ መዝግብ",
+};
+
+const LanguageContext = createContext({
+  language: "en" as Language,
+  t: (text: string) => text,
+});
+
+function useI18n() {
+  return useContext(LanguageContext);
+}
+
+function Icon({ name, size = 19 }: { name: string; size?: number }) {
+  const paths: Record<string, React.ReactNode> = {
+    dashboard: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="2" />
+        <rect x="14" y="3" width="7" height="4" rx="2" />
+        <rect x="14" y="11" width="7" height="10" rx="2" />
+        <rect x="3" y="14" width="7" height="7" rx="2" />
+      </>
+    ),
+    receiving: (
+      <>
+        <path d="M21 8v13H3V8" />
+        <path d="M1 3h22v5H1zM12 12v5m-2-2 2 2 2-2" />
+      </>
+    ),
+    inventory: (
+      <>
+        <path d="M4 6h16M4 12h16M4 18h16" />
+        <circle cx="8" cy="6" r="1" />
+        <circle cx="16" cy="12" r="1" />
+        <circle cx="10" cy="18" r="1" />
+      </>
+    ),
+    cashier: (
+      <>
+        <path d="M6 2h12v6H6zM4 8h16v13H4z" />
+        <path d="M8 12h8M8 16h3" />
+      </>
+    ),
+    expenses: (
+      <>
+        <path d="M4 4h16v16H4z" />
+        <path d="M8 9h8M8 13h5M16 17h.01" />
+      </>
+    ),
+    merchants: (
+      <>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M16 11h6m-3-3v6" />
+      </>
+    ),
+    staff: (
+      <>
+        <circle cx="9" cy="8" r="4" />
+        <path d="M3 21a6 6 0 0 1 12 0M19 8v6M16 11h6" />
+      </>
+    ),
+    sessions: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0M18 3l2 2-2 2" />
+      </>
+    ),
+    hardware: (
+      <>
+        <path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+        <path d="M6 14h12v8H6zM17 12h.01" />
+      </>
+    ),
+    search: (
+      <>
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-4-4" />
+      </>
+    ),
+    bell: (
+      <>
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M16 3v4M8 3v4M3 10h18" />
+        <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
+      </>
+    ),
+    arrow: (
+      <>
+        <path d="M5 12h14m-5-5 5 5-5 5" />
+      </>
+    ),
+    trend: (
+      <>
+        <path d="m3 17 6-6 4 4 8-9" />
+        <path d="M15 6h6v6" />
+      </>
+    ),
+    box: (
+      <>
+        <path d="m21 8-9 5-9-5 9-5 9 5Z" />
+        <path d="m3 8 9 5 9-5v9l-9 5-9-5Z" />
+      </>
+    ),
+    plus: (
+      <>
+        <path d="M12 5v14M5 12h14" />
+      </>
+    ),
+    printer: (
+      <>
+        <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+        <path d="M6 14h12v8H6z" />
+      </>
+    ),
+    scan: (
+      <>
+        <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10" />
+      </>
+    ),
+    trash: (
+      <>
+        <path d="M3 6h18M8 6V3h8v3M6 6l1 15h10l1-15" />
+      </>
+    ),
+    card: (
+      <>
+        <rect x="2" y="5" width="20" height="14" rx="2" />
+        <path d="M2 10h20" />
+      </>
+    ),
+    cash: (
+      <>
+        <rect x="2" y="5" width="20" height="14" rx="2" />
+        <circle cx="12" cy="12" r="3" />
+        <path d="M6 9h.01M18 15h.01" />
+      </>
+    ),
+    check: (
+      <>
+        <path d="m5 12 4 4L19 6" />
+      </>
+    ),
+    chevron: (
+      <>
+        <path d="m9 18 6-6-6-6" />
+      </>
+    ),
+    user: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 22a8 8 0 0 1 16 0" />
+      </>
+    ),
+    logout: (
+      <>
+        <path d="M10 17l5-5-5-5M15 12H3M15 3h6v18h-6" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+function request(path: string, role: Role, options?: RequestInit) {
+  return fetch(`${api}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${publicAnonKey}`,
+      "Content-Type": "application/json",
+      "x-role": role,
+      "x-staff-name": requestStaff.name,
+      "x-username": requestStaff.username,
+      ...(options?.headers || {}),
+    },
+  }).then(async (response) => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Something went wrong");
+    return data;
+  });
+}
+
+export default function App() {
+  const [role, setRole] = useState<Role>("owner");
+  const [screen, setScreen] = useState<Screen>("dashboard");
+  const [data, setData] = useState<State>(fallback);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState("");
+  const [showLogin, setShowLogin] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsRead, setNotificationsRead] = useState(false);
+  const [language, setLanguage] = useState<Language>(
+    () => (localStorage.getItem("debre-mewi-language") as Language) || "en",
+  );
+  const [staff, setStaff] = useState<Pick<StaffMember, "name" | "username" | "role">>({
+    name: "Elena Ortiz",
+    username: "elena",
+    role: "owner",
+  });
+
+  useEffect(() => {
+    document.title = "Debre Mewi · Shop Management";
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language === "am" ? "am" : "en";
+    localStorage.setItem("debre-mewi-language", language);
+  }, [language]);
+
+  useEffect(() => {
+    setLoading(true);
+    request("/state", role)
+      .then(setData)
+      .catch((e) => setToast(e.message))
+      .finally(() => setLoading(false));
+  }, [role]);
+
+  useEffect(() => {
+    if (role === "cashier" && !["cashier", "sessions"].includes(screen)) setScreen("cashier");
+    if (role === "manager" && ["dashboard", "merchants", "staff"].includes(screen)) {
+      setScreen("inventory");
+    }
+  }, [role, screen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  const t = (text: string) => (language === "am" ? amharic[text] || text : text);
+  const nav: { id: Screen; label: string }[] = [
+    { id: "dashboard", label: t("Overview") },
+    { id: "receiving", label: t("Receiving") },
+    { id: "inventory", label: t("Inventory") },
+    { id: "cashier", label: t("Point of sale") },
+    { id: "expenses", label: t("Expenses & assets") },
+    { id: "merchants", label: t("Merchants & history") },
+    { id: "staff", label: t("Staff management") },
+    { id: "sessions", label: t("Session control") },
+    { id: "hardware", label: t("Hardware") },
+  ];
+  const roleProfile = {
+    name: staff.name,
+    initials: staff.name
+      .split(" ")
+      .map((part) => part[0])
+      .slice(0, 2)
+      .join(""),
+  };
+  const canOpen = (item: { id: Screen }) =>
+    role === "owner" ||
+    (role === "manager" &&
+      ["receiving", "inventory", "cashier", "expenses", "sessions", "hardware"].includes(
+        item.id,
+      )) ||
+    item.id === "cashier" ||
+    item.id === "sessions";
+  const notifications = [
+    ...data.products
+      .filter((product) => product.quantity <= product.lowAt)
+      .map((product) => ({
+        id: `stock-${product.id}`,
+        title: `${product.name} is running low`,
+        detail: `${product.quantity} remaining · reorder level ${product.lowAt}`,
+        icon: "box",
+        tone: "warning",
+      })),
+    ...data.merchants
+      .filter((merchant) => merchant.balance > 0)
+      .map((merchant) => ({
+        id: `merchant-${merchant.id}`,
+        title: `Balance due to ${merchant.name}`,
+        detail: `${moneyText(merchant.balance)} currently outstanding`,
+        icon: "merchants",
+        tone: "money",
+      })),
+    ...data.expenses
+      .filter((expense) => expense.status === "pending")
+      .map((expense) => ({
+        id: `expense-${expense.id}`,
+        title: `${expense.description} needs approval`,
+        detail: `${expense.createdBy} submitted ${moneyText(expense.amount)}`,
+        icon: "expenses",
+        tone: "warning",
+      })),
+    ...data.history
+      .filter((entry) => entry.type === "Login" || entry.type === "Price")
+      .slice(0, 3)
+      .map((entry) => ({
+        id: `history-${entry.id}`,
+        title: entry.title,
+        detail: `${entry.actor || "System"} · ${dateTime(entry.at)}`,
+        icon: entry.type === "Login" ? "user" : "trend",
+        tone: "info",
+      })),
+  ].slice(0, 8);
+  const unreadCount = notificationsRead ? 0 : notifications.length;
+
+  return (
+    <LanguageContext.Provider value={{ language, t }}>
+      <div className="min-h-screen bg-[#f8fafc] text-[#0f172a]">
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-[246px] flex-col bg-[#1e293b] px-4 py-5 text-white lg:flex">
+          <div className="mb-9 flex items-center gap-3 px-2">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
+              <Icon name="trend" />
+            </div>
+            <div>
+              <div className="font-display text-[20px] leading-none">Debre Mewi</div>
+              <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
+                {t("Shop management")}
+              </div>
+            </div>
+          </div>
+          <nav className="space-y-1">
+            {nav.filter(canOpen).map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setScreen(item.id)}
+                className={`nav-item ${screen === item.id ? "active" : ""}`}
+              >
+                <Icon name={item.id} />
+                <span>{item.label}</span>
+                {screen === item.id && (
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
+                )}
+              </button>
+            ))}
+          </nav>
+          <div className="mt-auto">
+            <button
+              onClick={() => setShowLogin(true)}
+              className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
+            >
+              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#eed8bd] text-xs font-bold text-[#6b4227]">
+                {roleProfile.initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{roleProfile.name}</div>
+                <div className="text-[11px] capitalize text-white/45">{role}</div>
+              </div>
+              <span className="text-[10px] text-white/45">{t("Switch")}</span>
+            </button>
+          </div>
+        </aside>
+
+        <main className="min-h-screen lg:pl-[246px]">
+          <header className="sticky top-0 z-20 flex h-[74px] items-center border-b border-[#e2e8f0] bg-[#f8fafc]/95 px-5 backdrop-blur md:px-8">
+            <button className="mr-3 grid h-10 w-10 place-items-center rounded-xl bg-[#1e293b] text-white lg:hidden">
+              <Icon name={screen} />
+            </button>
+            <div className="flex-1">
+              <div className="text-[11px] font-semibold uppercase tracking-[.15em] text-[#788078]">
+                {role === "owner"
+                  ? t("Owner workspace")
+                  : role === "manager"
+                    ? t("Manager workspace")
+                    : t("Cashier workspace")}
+              </div>
+              <h1 className="font-display text-xl capitalize">
+                {nav.find((n) => n.id === screen)?.label}
+              </h1>
+            </div>
+            <div className="hidden items-center gap-2 rounded-full border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#677069] sm:flex">
+              <span className="h-2 w-2 rounded-full bg-[#6caf68]" /> {t("Store open")} · Register 01
+            </div>
+            <button
+              onClick={() => setLanguage(language === "en" ? "am" : "en")}
+              className="ml-2 flex h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] transition hover:border-[#86efac]"
+              aria-label={language === "en" ? "Switch to Amharic" : "Switch to English"}
+            >
+              <span className={language === "en" ? "text-[#16a34a]" : ""}>EN</span>
+              <span className="text-[#cbd5e1]">/</span>
+              <span className={language === "am" ? "text-[#16a34a]" : ""}>አማ</span>
+            </button>
+            <div className="relative ml-3">
+              <button
+                onClick={() => setNotificationsOpen((open) => !open)}
+                className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#536057] transition ${notificationsOpen ? "border-[#22c55e] ring-2 ring-[#bbf7d0]" : "border-[#e2e8f0]"}`}
+                aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+              >
+                <Icon name="bell" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#ef4444] px-1 text-[9px] font-bold text-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+              {notificationsOpen && (
+                <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
+                    <div>
+                      <h3 className="text-sm font-bold">{t("Notifications")}</h3>
+                      <p className="mt-0.5 text-[11px] text-[#64748b]">
+                        {notifications.length
+                          ? `${notifications.length} items need attention`
+                          : "Everything is up to date"}
+                      </p>
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={() => setNotificationsRead(true)}
+                        className="text-[11px] font-semibold text-[#15803d]"
+                      >
+                        {t("Mark all read")}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-[390px] overflow-y-auto">
+                    {notifications.length ? (
+                      notifications.map((notification) => (
+                        <button
+                          key={notification.id}
+                          onClick={() => {
+                            setNotificationsRead(true);
+                            setNotificationsOpen(false);
+                            if (notification.id.startsWith("stock-")) setScreen("inventory");
+                            if (notification.id.startsWith("merchant-")) setScreen("merchants");
+                            if (notification.id.startsWith("expense-")) setScreen("expenses");
+                          }}
+                          className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f8fafc]"
+                        >
+                          <span
+                            className={`grid h-9 w-9 flex-none place-items-center rounded-xl ${
+                              notification.tone === "warning"
+                                ? "bg-[#fef2f2] text-[#dc2626]"
+                                : notification.tone === "money"
+                                  ? "bg-[#f0fdf4] text-[#16a34a]"
+                                  : "bg-[#eff6ff] text-[#2563eb]"
+                            }`}
+                          >
+                            <Icon name={notification.icon} size={17} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold text-[#0f172a]">
+                              {notification.title}
+                            </span>
+                            <span className="mt-1 block text-[11px] leading-relaxed text-[#64748b]">
+                              {notification.detail}
+                            </span>
+                          </span>
+                          {!notificationsRead && (
+                            <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[#22c55e]" />
+                          )}
+                        </button>
+                      ))
+                    ) : (
+                      <div className="p-8 text-center">
+                        <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#f0fdf4] text-[#16a34a]">
+                          <Icon name="check" />
+                        </div>
+                        <p className="text-sm font-semibold">No new notifications</p>
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          New stock, account, and payment alerts will appear here.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => setShowLogin(true)}
+              className="ml-2 flex h-10 items-center gap-2 rounded-full bg-[#eed8bd] px-3 text-xs font-bold text-[#6b4227] lg:hidden"
+            >
+              {roleProfile.initials}
+              <span className="hidden sm:inline">{t("Switch account")}</span>
+            </button>
+          </header>
+
+          <div className="p-5 pb-24 md:p-8">
+            {loading ? (
+              <Loading />
+            ) : (
+              <>
+                {screen === "dashboard" && <Dashboard data={data} setScreen={setScreen} />}
+                {screen === "receiving" && (
+                  <Receiving data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "inventory" && (
+                  <Inventory data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "cashier" && (
+                  <Cashier data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "expenses" && (
+                  <Expenses data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "merchants" && (
+                  <Merchants data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "staff" && (
+                  <StaffAccounts data={data} role={role} onData={setData} notify={setToast} />
+                )}
+                {screen === "sessions" && (
+                  <SessionControl
+                    data={data}
+                    staff={staff}
+                    role={role}
+                    onSwitch={() => setShowLogin(true)}
+                  />
+                )}
+                {screen === "hardware" && <HardwareSetup role={role} notify={setToast} />}
+              </>
+            )}
+          </div>
+        </main>
+        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1 overflow-x-auto rounded-2xl bg-[#1e293b] p-2 text-white shadow-xl lg:hidden">
+          {nav.filter(canOpen).map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setScreen(item.id)}
+              className={`flex h-12 min-w-[72px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2 ${screen === item.id ? "bg-[#22c55e] text-[#1e293b]" : "text-white/60"}`}
+            >
+              <Icon name={item.id} size={17} />
+              <span className="max-w-[68px] truncate text-[9px]">{item.label}</span>
+            </button>
+          ))}
+        </div>
+        {toast && (
+          <div className="fixed bottom-20 right-5 z-50 flex items-center gap-2 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-2xl lg:bottom-6">
+            <span className="text-[#22c55e]">
+              <Icon name="check" size={17} />
+            </span>
+            {toast}
+          </div>
+        )}
+        {showLogin && (
+          <StaffLogin
+            onClose={() => setShowLogin(false)}
+            notify={setToast}
+            onLogin={(result) => {
+              requestStaff = { name: result.user.name, username: result.user.username };
+              setStaff(result.user);
+              setRole(result.user.role);
+              setData(result.state);
+              setShowLogin(false);
+              setScreen(result.user.role === "cashier" ? "cashier" : "inventory");
+              setToast(`Signed in as ${result.user.name}`);
+            }}
+          />
+        )}
+      </div>
+    </LanguageContext.Provider>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className="h-44 animate-pulse rounded-2xl bg-[#e8ebe4]" />
+      ))}
+    </div>
+  );
+}
+
+function StaffLogin({
+  onClose,
+  onLogin,
+  notify,
+}: {
+  onClose: () => void;
+  onLogin: (result: { state: State; user: StaffMember }) => void;
+  notify: (message: string) => void;
+}) {
+  const [username, setUsername] = useState("");
+  const [pin, setPin] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  async function login(event: FormEvent) {
+    event.preventDefault();
+    setSigningIn(true);
+    try {
+      const result = await request("/login", "cashier", {
+        method: "POST",
+        body: JSON.stringify({ username, pin }),
+      });
+      onLogin(result);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/70 p-4 backdrop-blur-sm">
+      <form onSubmit={login} className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+        <div className="mb-6 flex items-start justify-between">
+          <div>
+            <p className="eyebrow">Staff session</p>
+            <h3 className="font-display text-2xl">Switch account</h3>
+            <p className="mt-1 text-xs text-[#64748b]">Sign in with your staff username and PIN.</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="icon-button text-lg"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div className="space-y-4">
+          <label className="field-label">
+            Username
+            <input
+              autoFocus
+              value={username}
+              onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/\s/g, ""))}
+              placeholder="your username"
+              required
+            />
+          </label>
+          <label className="field-label">
+            4-digit PIN
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              pattern="[0-9]{4}"
+              value={pin}
+              onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="••••"
+              required
+            />
+          </label>
+        </div>
+        <div className="mt-5 rounded-xl bg-[#f8fafc] p-3 text-[11px] leading-relaxed text-[#64748b]">
+          Every sign-in is recorded in the owner activity history with the staff member and time.
+        </div>
+        <button disabled={signingIn} className="primary-button mt-5 w-full justify-center">
+          {signingIn ? "Starting session…" : "Sign in"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) => void }) {
+  const { t, language } = useI18n();
+  const now = new Date();
+  const localDateKey = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+      date.getDate(),
+    ).padStart(2, "0")}`;
+  const [period, setPeriod] = useState<"day" | "month" | "year">("day");
+  const [selectedDay, setSelectedDay] = useState(localDateKey(now));
+  const [selectedMonth, setSelectedMonth] = useState(localDateKey(now).slice(0, 7));
+  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [dayYear, dayMonth, dayDate] = selectedDay.split("-").map(Number);
+  const [monthYear, monthIndex] = selectedMonth.split("-").map(Number);
+  const filteredSales = data.sales.filter((sale) => {
+    const date = new Date(sale.at);
+    if (period === "day") {
+      return (
+        date.getFullYear() === dayYear &&
+        date.getMonth() === dayMonth - 1 &&
+        date.getDate() === dayDate
+      );
+    }
+    if (period === "month") {
+      return date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear;
+    }
+    return date.getFullYear() === selectedYear;
+  });
+  const filteredExpenses = data.expenses.filter((expense) => {
+    if (expense.status !== "approved") return false;
+    const date = new Date(`${expense.date}T00:00:00`);
+    if (period === "day") {
+      return (
+        date.getFullYear() === dayYear &&
+        date.getMonth() === dayMonth - 1 &&
+        date.getDate() === dayDate
+      );
+    }
+    if (period === "month") {
+      return date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear;
+    }
+    return date.getFullYear() === selectedYear;
+  });
+  const revenue = filteredSales.reduce((n, sale) => n + sale.total, 0);
+  const profit = filteredSales.reduce((n, sale) => n + (sale.profit || 0), 0);
+  const cost = Math.max(0, revenue - profit);
+  const operatingExpenses = filteredExpenses
+    .filter((expense) => expense.classification === "operating")
+    .reduce((sum, expense) => sum + expense.amount, 0);
+  const assetPurchases = filteredExpenses
+    .filter((expense) => expense.classification === "asset")
+    .reduce((sum, expense) => sum + expense.amount, 0);
+  const netProfit = profit - operatingExpenses;
+  const units = filteredSales.reduce(
+    (n, sale) => n + sale.items.reduce((x, i) => x + i.quantity, 0),
+    0,
+  );
+  const low = data.products.filter((p) => p.quantity <= p.lowAt);
+  const healthyProducts = data.products.length - low.length;
+  const stockHealth = data.products.length
+    ? Math.round((healthyProducts / data.products.length) * 100)
+    : 100;
+  const categories = useMemo(() => {
+    const totals: Record<string, number> = {};
+    filteredSales.forEach((s) =>
+      s.items.forEach((i) => {
+        const cat = data.products.find((p) => p.id === i.productId)?.category || "Other";
+        totals[cat] = (totals[cat] || 0) + i.quantity;
+      }),
+    );
+    return Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  }, [data.products, filteredSales]);
+  const series = useMemo(() => {
+    const revenueValues = Array(12).fill(0) as number[];
+    const costValues = Array(12).fill(0) as number[];
+    filteredSales.forEach((sale) => {
+      const date = new Date(sale.at);
+      const index =
+        period === "day"
+          ? Math.min(11, Math.floor(date.getHours() / 2))
+          : period === "month"
+            ? Math.min(11, Math.floor((date.getDate() - 1) / 3))
+            : date.getMonth();
+      revenueValues[index] += sale.total;
+      costValues[index] += Math.max(0, sale.total - (sale.profit || 0));
+    });
+    return { revenue: revenueValues, cost: costValues };
+  }, [filteredSales, period]);
+  const seriesMax = Math.max(...series.revenue, ...series.cost, 1);
+  const bars = series.revenue.map((value) =>
+    value ? Math.max(12, Math.round((value / seriesMax) * 100)) : 4,
+  );
+  const chartPoints = (values: number[]) =>
+    values
+      .map((value, index) => `${(index / 11) * 600},${170 - (value / seriesMax) * 145}`)
+      .join(" ");
+  const profitShare = revenue
+    ? Math.max(0, Math.min(100, Math.round((profit / revenue) * 100)))
+    : 0;
+  const periodName =
+    period === "day"
+      ? new Intl.DateTimeFormat(language === "am" ? "am-ET" : "en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }).format(new Date(dayYear, dayMonth - 1, dayDate))
+      : period === "month"
+        ? new Intl.DateTimeFormat(language === "am" ? "am-ET" : "en-US", {
+            month: "long",
+            year: "numeric",
+          }).format(new Date(monthYear, monthIndex - 1, 1))
+        : String(selectedYear);
+  const chartLabels =
+    period === "day"
+      ? ["12 AM", "6 AM", "12 PM", "6 PM"]
+      : period === "month"
+        ? ["1st", "10th", "20th", "30th"]
+        : ["Jan", "Apr", "Aug", "Dec"];
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="mb-1 text-sm text-[#758078]">
+            {new Intl.DateTimeFormat("en-US", {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            }).format(now)}
+          </p>
+          <h2 className="font-display text-3xl md:text-4xl">{t("Good morning, Elena.")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">Shop performance for {periodName}.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <div className="relative">
+            <button
+              onClick={() => setCalendarOpen((open) => !open)}
+              className={`secondary-button ${calendarOpen ? "border-[#22c55e] ring-2 ring-[#bbf7d0]" : ""}`}
+            >
+              <Icon name="calendar" /> {periodName}
+            </button>
+            {calendarOpen && (
+              <div className="absolute right-0 top-12 z-40 w-[min(340px,calc(100vw-32px))] rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-2xl">
+                <div className="mb-4">
+                  <h3 className="text-sm font-bold">{t("Choose reporting period")}</h3>
+                  <p className="mt-1 text-[11px] text-[#64748b]">
+                    View revenue, cost, and profit for any date.
+                  </p>
+                </div>
+                <div className="mb-4 grid grid-cols-3 rounded-xl bg-[#f1f5f9] p-1">
+                  {(["day", "month", "year"] as const).map((option) => (
+                    <button
+                      key={option}
+                      onClick={() => setPeriod(option)}
+                      className={`rounded-lg py-2 text-xs font-semibold capitalize transition ${
+                        period === option ? "bg-white text-[#0f172a] shadow-sm" : "text-[#64748b]"
+                      }`}
+                    >
+                      {t(option === "day" ? "Day" : option === "month" ? "Month" : "Year")}
+                    </button>
+                  ))}
+                </div>
+                {period === "day" && (
+                  <label className="field-label">
+                    Specific date
+                    <input
+                      type="date"
+                      value={selectedDay}
+                      onChange={(event) => {
+                        if (event.target.value) setSelectedDay(event.target.value);
+                      }}
+                    />
+                  </label>
+                )}
+                {period === "month" && (
+                  <label className="field-label">
+                    Specific month
+                    <input
+                      type="month"
+                      value={selectedMonth}
+                      onChange={(event) => {
+                        if (event.target.value) setSelectedMonth(event.target.value);
+                      }}
+                    />
+                  </label>
+                )}
+                {period === "year" && (
+                  <label className="field-label">
+                    Specific year
+                    <select
+                      value={selectedYear}
+                      onChange={(event) => setSelectedYear(Number(event.target.value))}
+                    >
+                      {Array.from({ length: 8 }, (_, index) => now.getFullYear() - index).map(
+                        (year) => (
+                          <option key={year} value={year}>
+                            {year}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                )}
+                <div className="mt-4 flex gap-2">
+                  <button
+                    onClick={() => {
+                      setSelectedDay(localDateKey(now));
+                      setSelectedMonth(localDateKey(now).slice(0, 7));
+                      setSelectedYear(now.getFullYear());
+                    }}
+                    className="secondary-button flex-1 justify-center"
+                  >
+                    {t("Current")}
+                  </button>
+                  <button
+                    onClick={() => setCalendarOpen(false)}
+                    className="primary-button flex-1 justify-center"
+                  >
+                    {t("Apply")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          <button onClick={() => setScreen("cashier")} className="primary-button">
+            <Icon name="cashier" /> {t("Open register")}
+          </button>
+        </div>
+      </div>
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric
+          label={`${periodName} ${t("Revenue")}`}
+          value={<Money value={revenue} />}
+          note={`${units} items sold`}
+          icon="trend"
+          accent
+        />
+        <Metric
+          label={t("Merchandise cost")}
+          value={<Money value={cost} />}
+          note="Cost of goods sold"
+          icon="box"
+        />
+        <Metric
+          label={t("Gross profit")}
+          value={<Money value={profit} />}
+          note={`${revenue ? Math.round((profit / revenue) * 100) : 0}% margin`}
+          icon="dashboard"
+        />
+        <Metric
+          label={t("Operating expenses")}
+          value={<Money value={operatingExpenses} />}
+          note={`${filteredExpenses.filter((expense) => expense.classification === "operating").length} recorded`}
+          icon="expenses"
+          warning={operatingExpenses > profit && operatingExpenses > 0}
+        />
+        <Metric
+          label={t("Net operating profit")}
+          value={<Money value={netProfit} />}
+          note="After operating expenses"
+          icon="trend"
+          warning={netProfit < 0}
+        />
+        <Metric
+          label={t("Asset purchases")}
+          value={<Money value={assetPurchases} />}
+          note="Equipment and furniture"
+          icon="box"
+        />
+        <Metric
+          label={t("Transactions")}
+          value={`${filteredSales.length}`}
+          note={`Average ${moneyText(filteredSales.length ? revenue / filteredSales.length : 0)}`}
+          icon="cashier"
+        />
+        <Metric
+          label={t("Low stock")}
+          value={`${low.length}`}
+          note="Needs attention"
+          icon="bell"
+          warning={low.length > 0}
+        />
+        <div className="card relative overflow-hidden p-5">
+          <div className="mb-5 flex items-start justify-between">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#f0fdf4] text-[#16a34a]">
+              <Icon name="inventory" />
+            </div>
+            <span
+              className={`badge ${stockHealth >= 80 ? "success" : stockHealth >= 50 ? "purple" : "danger"}`}
+            >
+              {stockHealth >= 80 ? "Healthy" : stockHealth >= 50 ? "Watch" : "Action needed"}
+            </span>
+          </div>
+          <p className="text-xs font-medium text-[#7a827b]">{t("Stock health")}</p>
+          <div className="mt-1 font-display text-[30px]">{stockHealth}%</div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e2e8f0]">
+            <div
+              className={`h-full rounded-full transition-all ${
+                stockHealth >= 80
+                  ? "bg-[#22c55e]"
+                  : stockHealth >= 50
+                    ? "bg-[#eab308]"
+                    : "bg-[#ef4444]"
+              }`}
+              style={{ width: `${stockHealth}%` }}
+            />
+          </div>
+          <p className="mt-2 text-[11px] text-[#64748b]">
+            {healthyProducts} of {data.products.length} product variants are above reorder level
+          </p>
+        </div>
+      </div>
+      <div className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
+        <section className="card p-5 md:p-6">
+          <div className="mb-7 flex items-start justify-between">
+            <div>
+              <h3 className="section-title">{t("Sales rhythm")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Revenue across {periodName.toLowerCase()}
+              </p>
+            </div>
+            <span className="badge success">{periodName}</span>
+          </div>
+          <div className="relative flex h-[220px] items-end gap-2 border-b border-[#e2e8f0] px-2 pt-5">
+            <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-[#e5e8e1]" />
+            <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#e5e8e1]" />
+            {bars.map((h, i) => (
+              <div key={i} className="group relative z-10 flex h-full flex-1 items-end">
+                <div
+                  style={{ height: `${h}%` }}
+                  className={`w-full rounded-t-md transition-all group-hover:opacity-80 ${i === 10 ? "bg-[#22c55e]" : "bg-[#15803d]"}`}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex justify-between text-[10px] text-[#929990]">
+            {chartLabels.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+        </section>
+        <section className="card p-5 md:p-6">
+          <div className="mb-5 flex items-start justify-between">
+            <div>
+              <h3 className="section-title">{t("Revenue composition")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">Profit versus merchandise cost</p>
+            </div>
+            <span className="badge success">{periodName}</span>
+          </div>
+          <div className="flex flex-col items-center justify-center py-1">
+            <div className="relative h-40 w-40">
+              <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
+                <circle cx="64" cy="64" r="52" fill="none" stroke="#e2e8f0" strokeWidth="14" />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r="52"
+                  fill="none"
+                  stroke="#22c55e"
+                  strokeWidth="14"
+                  strokeLinecap="round"
+                  strokeDasharray={`${profitShare * 3.267} 326.7`}
+                />
+              </svg>
+              <div className="absolute inset-0 grid place-items-center text-center">
+                <div>
+                  <div className="font-display text-3xl">{profitShare}%</div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                    Margin
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 grid w-full grid-cols-2 gap-3">
+              <div className="rounded-xl bg-[#f0fdf4] p-3">
+                <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[#64748b]">
+                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Gross profit
+                </div>
+                <div className="font-semibold">
+                  <Money value={profit} />
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#f8fafc] p-3">
+                <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[#64748b]">
+                  <span className="h-2 w-2 rounded-full bg-[#cbd5e1]" /> Item cost
+                </div>
+                <div className="font-semibold">
+                  <Money value={cost} />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section className="card p-5 md:p-6">
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="section-title">{t("Revenue and cost trend")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Financial movement for {periodName.toLowerCase()}
+              </p>
+            </div>
+            <div className="flex gap-3 text-[10px] font-semibold text-[#64748b]">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Revenue
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#94a3b8]" /> Cost
+              </span>
+            </div>
+          </div>
+          <div className="relative h-[220px]">
+            <svg
+              viewBox="0 0 600 180"
+              preserveAspectRatio="none"
+              className="h-full w-full overflow-visible"
+              aria-label="Revenue and cost line chart"
+            >
+              {[25, 75, 125, 170].map((y) => (
+                <line
+                  key={y}
+                  x1="0"
+                  x2="600"
+                  y1={y}
+                  y2={y}
+                  stroke="#e2e8f0"
+                  strokeDasharray="5 5"
+                />
+              ))}
+              <polyline
+                points={chartPoints(series.cost)}
+                fill="none"
+                stroke="#94a3b8"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              <polyline
+                points={chartPoints(series.revenue)}
+                fill="none"
+                stroke="#22c55e"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              {series.revenue.map((value, index) =>
+                value ? (
+                  <circle
+                    key={index}
+                    cx={(index / 11) * 600}
+                    cy={170 - (value / seriesMax) * 145}
+                    r="4"
+                    fill="white"
+                    stroke="#16a34a"
+                    strokeWidth="3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : null,
+              )}
+            </svg>
+          </div>
+          <div className="mt-2 flex justify-between text-[10px] text-[#929990]">
+            {chartLabels.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+        </section>
+        <section className="card p-5 md:p-6">
+          <div className="mb-5 flex items-start justify-between">
+            <div>
+              <h3 className="section-title">{t("Top categories")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">Horizontal bar comparison</p>
+            </div>
+            <Icon name="inventory" size={18} />
+          </div>
+          {categories.length ? (
+            <div className="space-y-5">
+              {categories.slice(0, 4).map(([name, count], index) => (
+                <div key={name}>
+                  <div className="mb-2 flex justify-between text-sm">
+                    <span className="font-medium">{name}</span>
+                    <span className="text-[#7c847e]">{count} sold</span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-[#edf0ea]">
+                    <div
+                      className={`h-full rounded-full ${index === 0 ? "bg-[#22c55e]" : "bg-[#16a34a]"}`}
+                      style={{
+                        width: `${Math.max(18, (count / Number(categories[0][1])) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid h-[210px] place-items-center text-center">
+              <div>
+                <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
+                  <Icon name="inventory" />
+                </div>
+                <p className="text-sm font-semibold">No category sales</p>
+                <p className="mt-1 text-xs text-[#94a3b8]">Choose another reporting period.</p>
+              </div>
+            </div>
+          )}
+        </section>
+        <section className="card overflow-hidden xl:col-span-2">
+          <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
+            <div>
+              <h3 className="section-title">{t("Recent sales")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">Live from the register</p>
+            </div>
+            <button onClick={() => setScreen("merchants")} className="text-button">
+              View history <Icon name="arrow" size={14} />
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Receipt</th>
+                  <th>Time</th>
+                  <th>Cashier</th>
+                  <th>Payment</th>
+                  <th className="text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSales.slice(0, 5).map((s) => (
+                  <tr key={s.id}>
+                    <td className="font-semibold">{s.id}</td>
+                    <td>{dateTime(s.at)}</td>
+                    <td>{s.cashier}</td>
+                    <td>
+                      <span className="badge">{s.method}</span>
+                    </td>
+                    <td className="text-right font-semibold">
+                      <Money value={s.total} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  note,
+  icon,
+  accent,
+  warning,
+}: {
+  label: string;
+  value: React.ReactNode;
+  note: string;
+  icon: string;
+  accent?: boolean;
+  warning?: boolean;
+}) {
+  return (
+    <div className={`card relative overflow-hidden p-5 ${accent ? "bg-[#166534] text-white" : ""}`}>
+      <div
+        className={`mb-7 grid h-10 w-10 place-items-center rounded-xl ${accent ? "bg-[#22c55e] text-[#166534]" : warning ? "bg-[#fce6dd] text-[#c05c39]" : "bg-[#f1f5f9] text-[#166534]"}`}
+      >
+        <Icon name={icon} />
+      </div>
+      <p className={`text-xs font-medium ${accent ? "text-white/55" : "text-[#7a827b]"}`}>
+        {label}
+      </p>
+      <div className="mt-1 font-display text-[30px]">{value}</div>
+      <p
+        className={`mt-1 text-[11px] ${accent ? "text-[#22c55e]" : warning ? "text-[#c05c39]" : "text-[#6b756d]"}`}
+      >
+        {note}
+      </p>
+      {accent && (
+        <div className="absolute -bottom-8 -right-5 h-28 w-28 rounded-full border-[18px] border-white/5" />
+      )}
+    </div>
+  );
+}
+
+function Receiving({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (d: State) => void;
+  notify: (s: string) => void;
+}) {
+  const { t } = useI18n();
+  const initial = {
+    merchantId: data.merchants[0]?.id || "",
+    name: "",
+    category: "Dresses",
+    type: "variant",
+    size: "",
+    color: "",
+    quantity: "1",
+    cost: "",
+    price: "",
+    barcode: `${Date.now()}`.slice(-8),
+  };
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [label, setLabel] = useState<typeof form | null>(null);
+  const update = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!form.name || !form.cost || !form.price)
+      return notify("Add a name, buying cost, and selling price");
+    setSaving(true);
+    try {
+      const next = await request("/receiving", role, {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      onData(next);
+      setLabel(form);
+      setForm({ ...initial, merchantId: form.merchantId, barcode: `${Date.now()}`.slice(-8) });
+      notify("Stock received and inventory updated");
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function printLabels() {
+    if (!label) return;
+    try {
+      await printProductLabels(
+        {
+          name: label.name,
+          barcode: label.barcode,
+          price: Number(label.price),
+          size: label.size,
+          color: label.color,
+        },
+        Number(label.quantity),
+      );
+      notify(`${label.quantity} label${Number(label.quantity) === 1 ? "" : "s"} sent to Zebra`);
+    } catch (error) {
+      notify(`${(error as Error).message}. Using browser print instead.`);
+      window.print();
+    }
+  }
+  return (
+    <div className="mx-auto max-w-[1200px]">
+      <div className="mb-7">
+        <p className="eyebrow">{t("New delivery")}</p>
+        <h2 className="font-display text-3xl">{t("Receive stock")}</h2>
+        <p className="mt-2 text-sm text-[#687168]">
+          Log merchant costs, create variants, and prepare shelf labels.
+        </p>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
+        <form onSubmit={submit} className="card p-5 md:p-7">
+          <div className="form-section">
+            <span>01</span>
+            <div>
+              <h3>{t("Delivery source")}</h3>
+              <p>Who supplied these items?</p>
+            </div>
+          </div>
+          <label className="field-label">
+            Merchant
+            <select value={form.merchantId} onChange={(e) => update("merchantId", e.target.value)}>
+              {data.merchants.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="form-section mt-8">
+            <span>02</span>
+            <div>
+              <h3>{t("Item details")}</h3>
+              <p>Describe the product and how it should be tracked.</p>
+            </div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="field-label md:col-span-2">
+              Item name
+              <input
+                value={form.name}
+                onChange={(e) => update("name", e.target.value)}
+                placeholder="e.g. Cotton Column Dress"
+              />
+            </label>
+            <label className="field-label">
+              Category
+              <select value={form.category} onChange={(e) => update("category", e.target.value)}>
+                {["Dresses", "Shoes", "Pants", "Home", "Frames", "Accessories"].map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label">
+              Tracking
+              <select value={form.type} onChange={(e) => update("type", e.target.value)}>
+                <option value="variant">Size & color variant</option>
+                <option value="quantity">Simple quantity</option>
+              </select>
+            </label>
+            {form.type === "variant" && (
+              <>
+                <label className="field-label">
+                  Size
+                  <input
+                    value={form.size}
+                    onChange={(e) => update("size", e.target.value)}
+                    placeholder="S, M, L or 38"
+                  />
+                </label>
+                <label className="field-label">
+                  Color
+                  <input
+                    value={form.color}
+                    onChange={(e) => update("color", e.target.value)}
+                    placeholder="Olive"
+                  />
+                </label>
+              </>
+            )}
+            <label className="field-label">
+              Quantity
+              <input
+                type="number"
+                min="1"
+                value={form.quantity}
+                onChange={(e) => update("quantity", e.target.value)}
+              />
+            </label>
+            <label className="field-label">
+              Barcode
+              <input value={form.barcode} onChange={(e) => update("barcode", e.target.value)} />
+            </label>
+          </div>
+          <div className="form-section mt-8">
+            <span>03</span>
+            <div>
+              <h3>{t("Pricing")}</h3>
+              <p>Buying cost stays private from cashiers.</p>
+            </div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="field-label">
+              Buying cost
+              <input
+                type="number"
+                min="0"
+                step=".01"
+                value={form.cost}
+                onChange={(e) => update("cost", e.target.value)}
+                placeholder="0.00"
+              />
+            </label>
+            <label className="field-label">
+              Selling price
+              <input
+                type="number"
+                min="0"
+                step=".01"
+                value={form.price}
+                onChange={(e) => update("price", e.target.value)}
+                placeholder="0.00"
+              />
+            </label>
+          </div>
+          <div className="mt-7 flex justify-end">
+            <button disabled={saving} className="primary-button">
+              {saving ? (
+                "Saving…"
+              ) : (
+                <>
+                  <Icon name="plus" /> Receive items
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+        <div className="space-y-5">
+          <div className="card p-5">
+            <h3 className="section-title">{t("Delivery summary")}</h3>
+            <div className="mt-5 space-y-3 text-sm">
+              <Summary label="Units" value={form.quantity} />
+              <Summary
+                label="Stock cost"
+                value={
+                  form.cost ? <Money value={Number(form.cost) * Number(form.quantity)} /> : "—"
+                }
+              />
+              <Summary
+                label="Retail value"
+                value={
+                  form.price ? <Money value={Number(form.price) * Number(form.quantity)} /> : "—"
+                }
+              />
+              <div className="border-t border-[#e2e8f0] pt-3">
+                <Summary
+                  label="Projected margin"
+                  value={
+                    form.price && form.cost
+                      ? `${Math.round((1 - Number(form.cost) / Number(form.price)) * 100)}%`
+                      : "—"
+                  }
+                  strong
+                />
+              </div>
+            </div>
+          </div>
+          <div className={`card p-5 ${label ? "" : "opacity-55"}`}>
+            <div className="mb-4 flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1f5f9]">
+                <Icon name="printer" />
+              </div>
+              <div>
+                <h3 className="font-semibold">{t("Shelf labels")}</h3>
+                <p className="text-xs text-[#7a827b]">
+                  {label ? "Ready to print" : "Receive an item first"}
+                </p>
+              </div>
+            </div>
+            {label && (
+              <div className="label-preview">
+                <div className="text-[10px] uppercase tracking-widest">Debre Mewi</div>
+                <strong>{label.name}</strong>
+                <span>{[label.size, label.color].filter(Boolean).join(" · ")}</span>
+                <div className="barcode">|||| || | |||| | | |||</div>
+                <div className="flex w-full justify-between">
+                  <span>{label.barcode}</span>
+                  <strong>
+                    <Money value={Number(label.price)} />
+                  </strong>
+                </div>
+              </div>
+            )}
+            <button
+              disabled={!label}
+              onClick={printLabels}
+              className="secondary-button mt-4 w-full"
+            >
+              <Icon name="printer" /> Print {label?.quantity || 0} labels
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Summary({
+  label,
+  value,
+  strong,
+}: {
+  label: string;
+  value: React.ReactNode;
+  strong?: boolean;
+}) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-[#747d75]">{label}</span>
+      <span className={strong ? "font-bold text-[#15803d]" : "font-medium"}>{value}</span>
+    </div>
+  );
+}
+
+function Inventory({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (data: State) => void;
+  notify: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [newPrice, setNewPrice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const categories = ["All", ...Array.from(new Set(data.products.map((p) => p.category)))];
+  const products = data.products.filter(
+    (p) =>
+      (filter === "All" || p.category === filter) &&
+      `${p.name} ${p.barcode} ${p.color || ""}`.toLowerCase().includes(search.toLowerCase()),
+  );
+  async function updatePrice(event: FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    try {
+      const result = await request(`/products/${editing.id}/price`, role, {
+        method: "PUT",
+        body: JSON.stringify({ price: newPrice }),
+      });
+      onData(result.state);
+      setEditing(null);
+      notify(`${editing.name} price updated`);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Stock room</p>
+          <h2 className="font-display text-3xl">{t("Everything you carry")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            {data.products.reduce((n, p) => n + p.quantity, 0)} units across {data.products.length}{" "}
+            variants
+          </p>
+        </div>
+        <button className="secondary-button">
+          <Icon name="box" /> {t("Export inventory")}
+        </button>
+      </div>
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap gap-3 border-b border-[#e2e8f0] p-4 md:p-5">
+          <div className="relative min-w-[220px] flex-1">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788078]">
+              <Icon name="search" size={17} />
+            </span>
+            <input
+              className="search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, barcode, or color…"
+            />
+          </div>
+          <select
+            className="filter-select"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Variant / tracking</th>
+                <th>Barcode</th>
+                <th>In stock</th>
+                <th>Retail</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <div className="font-semibold">{p.name}</div>
+                    <div className="text-xs text-[#8a918b]">{p.category}</div>
+                  </td>
+                  <td>
+                    {p.type === "variant" ? (
+                      <span>
+                        {p.size} · {p.color}
+                      </span>
+                    ) : (
+                      <span className="text-[#7a827b]">Simple quantity</span>
+                    )}
+                  </td>
+                  <td className="font-mono text-xs">{p.barcode}</td>
+                  <td className="font-semibold">{p.quantity}</td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <span>
+                        <Money value={p.price} />
+                      </span>
+                      {role === "owner" && (
+                        <button
+                          onClick={() => {
+                            setEditing(p);
+                            setNewPrice(String(p.price));
+                          }}
+                          className="rounded-lg border border-[#e2e8f0] px-2 py-1 text-[10px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    {p.quantity <= p.lowAt ? (
+                      <span className="badge danger">Low stock</span>
+                    ) : (
+                      <span className="badge success">Healthy</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!products.length && (
+            <div className="p-12 text-center text-sm text-[#7a827b]">
+              No products match that search.
+            </div>
+          )}
+        </div>
+      </div>
+      {editing && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={updatePrice}
+            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <p className="eyebrow">Owner approval</p>
+            <h3 className="font-display text-2xl">Change selling price</h3>
+            <p className="mt-2 text-sm text-[#64748b]">{editing.name}</p>
+            <div className="my-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-[#f8fafc] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                  Current price
+                </p>
+                <p className="mt-1 font-semibold">
+                  <Money value={editing.price} />
+                </p>
+              </div>
+              <label className="field-label">
+                New price
+                <input
+                  autoFocus
+                  type="number"
+                  min=".01"
+                  step=".01"
+                  value={newPrice}
+                  onChange={(event) => setNewPrice(event.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
+              Your name, the previous price, and the new price will be saved to activity history.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="secondary-button flex-1 justify-center"
+              >
+                Cancel
+              </button>
+              <button disabled={saving} className="primary-button flex-1 justify-center">
+                {saving ? "Saving…" : "Update price"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Cashier({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (d: State) => void;
+  notify: (s: string) => void;
+}) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const [cart, setCart] = useState<{ product: Product; quantity: number }[]>([]);
+  const [discount, setDiscount] = useState(0);
+  const [method, setMethod] = useState<"Cash" | "Card">("Card");
+  const [paying, setPaying] = useState(false);
+  const [receipt, setReceipt] = useState<Sale | null>(null);
+  const matches = query
+    ? data.products
+        .filter(
+          (p) =>
+            p.quantity > 0 && `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
+        )
+        .slice(0, 5)
+    : [];
+  function add(product: Product) {
+    setCart((c) => {
+      const found = c.find((x) => x.product.id === product.id);
+      return found
+        ? c.map((x) =>
+            x.product.id === product.id
+              ? { ...x, quantity: Math.min(product.quantity, x.quantity + 1) }
+              : x,
+          )
+        : [...c, { product, quantity: 1 }];
+    });
+    setQuery("");
+  }
+  function scan(e: FormEvent) {
+    e.preventDefault();
+    const found = data.products.find((p) => p.barcode === query);
+    if (found) add(found);
+    else notify("No item found for that barcode");
+  }
+  const subtotal = cart.reduce((n, x) => n + x.product.price * x.quantity, 0);
+  const total = subtotal * (1 - discount / 100);
+  async function checkout() {
+    if (!cart.length) return;
+    setPaying(true);
+    try {
+      const result = await request("/checkout", role, {
+        method: "POST",
+        body: JSON.stringify({
+          items: cart.map((x) => ({ productId: x.product.id, quantity: x.quantity })),
+          discount,
+          method,
+          cashier: role === "owner" ? "Elena" : role === "manager" ? "Noah" : "Amara",
+        }),
+      });
+      onData(result.state);
+      setReceipt(result.receipt);
+      setCart([]);
+      setDiscount(0);
+      const hardware = loadHardwareSettings();
+      if (hardware.receiptPrinter) {
+        try {
+          let printed = false;
+          let drawerOpened = false;
+          if (hardware.autoPrintReceipt) {
+            await printReceipt(result.receipt, hardware, method === "Cash");
+            printed = true;
+            drawerOpened = method === "Cash" && hardware.autoOpenDrawer;
+          } else if (method === "Cash" && hardware.autoOpenDrawer) {
+            await openCashDrawer(hardware);
+            drawerOpened = true;
+          }
+          notify(
+            printed && drawerOpened
+              ? "Sale complete — receipt printed and drawer opened"
+              : printed
+                ? "Sale complete — receipt printed"
+                : drawerOpened
+                  ? "Sale complete — drawer opened"
+                  : "Sale complete — receipt ready",
+          );
+        } catch {
+          notify("Sale saved, but the local printer needs attention");
+        }
+      } else {
+        notify("Sale complete — receipt ready");
+      }
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      setPaying(false);
+    }
+  }
+  async function printCurrentReceipt() {
+    if (!receipt) return;
+    try {
+      await printReceipt(receipt, loadHardwareSettings(), false);
+      notify("Receipt sent to printer");
+    } catch (error) {
+      notify(`${(error as Error).message}. Using browser print instead.`);
+      window.print();
+    }
+  }
+
+  async function manuallyOpenDrawer() {
+    try {
+      await openCashDrawer();
+      request("/hardware-events", role, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Opened from completed cash sale" }),
+      }).catch(() => undefined);
+      notify("Cash drawer opened manually");
+    } catch (error) {
+      notify((error as Error).message || "Cash drawer did not respond");
+    }
+  }
+  return (
+    <div className="mx-auto grid max-w-[1400px] gap-5 xl:grid-cols-[1fr_420px]">
+      <section>
+        <div className="mb-5">
+          <p className="eyebrow">Register 01</p>
+          <h2 className="font-display text-3xl">{t("New sale")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">Scan a barcode or search the product list.</p>
+        </div>
+        <form onSubmit={scan} className="relative mb-5">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#166534]">
+            <Icon name="scan" />
+          </span>
+          <input
+            autoFocus
+            className="scan-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Scan barcode or type an item name…"
+          />
+          <kbd className="absolute right-4 top-1/2 hidden -translate-y-1/2 rounded-md border border-[#d7dcd4] bg-[#f8fafc] px-2 py-1 text-[10px] text-[#788078] sm:block">
+            ENTER
+          </kbd>
+          {matches.length > 0 && (
+            <div className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-xl border border-[#e2e8f0] bg-white shadow-xl">
+              {matches.map((p) => (
+                <button
+                  type="button"
+                  key={p.id}
+                  onClick={() => add(p)}
+                  className="flex w-full items-center gap-3 border-b border-[#edf0ea] p-3 text-left last:border-0 hover:bg-[#f7f8f5]"
+                >
+                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#f1f5f9]">
+                    <Icon name="box" size={17} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="text-sm font-semibold">{p.name}</div>
+                    <div className="text-xs text-[#818981]">
+                      {p.size} {p.color} · {p.quantity} in stock
+                    </div>
+                  </div>
+                  <strong>
+                    <Money value={p.price} />
+                  </strong>
+                </button>
+              ))}
+            </div>
+          )}
+        </form>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {data.products
+            .filter((p) => p.quantity > 0)
+            .slice(0, 8)
+            .map((p) => (
+              <button key={p.id} onClick={() => add(p)} className="product-tile">
+                <div className="mb-5 grid h-9 w-9 place-items-center rounded-lg bg-[#f1f5f9] text-[#166534]">
+                  <Icon name="box" size={17} />
+                </div>
+                <div className="line-clamp-2 min-h-10 text-sm font-semibold">{p.name}</div>
+                <div className="mt-1 text-xs text-[#818981]">
+                  {p.size || p.category} {p.color && `· ${p.color}`}
+                </div>
+                <div className="mt-3 font-display text-lg">
+                  <Money value={p.price} />
+                </div>
+              </button>
+            ))}
+        </div>
+      </section>
+      <aside className="card flex min-h-[680px] flex-col overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5">
+          <div>
+            <h3 className="section-title">{t("Current order")}</h3>
+            <p className="mt-1 text-xs text-[#7c847e]">
+              {cart.reduce((n, x) => n + x.quantity, 0)} items
+            </p>
+          </div>
+          <button onClick={() => setCart([])} className="text-xs text-[#b45b43]">
+            Clear all
+          </button>
+        </div>
+        <div className="flex-1 space-y-1 overflow-y-auto p-3">
+          {cart.length === 0 ? (
+            <div className="grid h-full min-h-64 place-items-center text-center">
+              <div>
+                <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-[#f1f5f9] text-[#738078]">
+                  <Icon name="scan" size={25} />
+                </div>
+                <p className="font-medium">{t("Ready to scan")}</p>
+                <p className="mt-1 text-xs text-[#8a918b]">Items will appear here</p>
+              </div>
+            </div>
+          ) : (
+            cart.map((x) => (
+              <div
+                key={x.product.id}
+                className="flex items-center gap-3 rounded-xl p-3 hover:bg-[#f7f8f5]"
+              >
+                <div className="flex-1">
+                  <div className="text-sm font-semibold">{x.product.name}</div>
+                  <div className="text-xs text-[#818981]">
+                    {x.product.size} {x.product.color}
+                  </div>
+                </div>
+                <div className="flex items-center rounded-lg border border-[#e2e8f0]">
+                  <button
+                    onClick={() =>
+                      setCart((c) =>
+                        c.map((i) =>
+                          i.product.id === x.product.id
+                            ? { ...i, quantity: Math.max(1, i.quantity - 1) }
+                            : i,
+                        ),
+                      )
+                    }
+                    className="px-2 py-1"
+                  >
+                    −
+                  </button>
+                  <span className="min-w-6 text-center text-xs">{x.quantity}</span>
+                  <button
+                    onClick={() =>
+                      setCart((c) =>
+                        c.map((i) =>
+                          i.product.id === x.product.id
+                            ? { ...i, quantity: Math.min(i.product.quantity, i.quantity + 1) }
+                            : i,
+                        ),
+                      )
+                    }
+                    className="px-2 py-1"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="w-16 text-right text-sm font-semibold">
+                  <Money value={x.product.price * x.quantity} />
+                </div>
+                <button
+                  onClick={() => setCart((c) => c.filter((i) => i.product.id !== x.product.id))}
+                  className="text-[#a2a8a2] hover:text-[#b45b43]"
+                >
+                  <Icon name="trash" size={16} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="border-t border-[#e2e8f0] bg-[#fafbf8] p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <span className="text-sm text-[#667068]">Discount</span>
+            <div className="flex gap-1">
+              {[0, 5, 10, 15].map((n) => (
+                <button
+                  disabled={role === "cashier" && n > 10}
+                  onClick={() => setDiscount(n)}
+                  key={n}
+                  className={`discount-chip ${discount === n ? "active" : ""}`}
+                >
+                  {n}%
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2 border-y border-[#e2e8f0] py-4 text-sm">
+            <Summary label="Subtotal" value={<Money value={subtotal} />} />
+            {discount > 0 && (
+              <Summary
+                label={`Discount (${discount}%)`}
+                value={<Money value={-(subtotal - total)} />}
+              />
+            )}
+          </div>
+          <div className="my-4 flex items-end justify-between">
+            <span className="font-medium">Total</span>
+            <span className="font-display text-3xl">
+              <Money value={total} />
+            </span>
+          </div>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setMethod("Cash")}
+              className={`payment-button ${method === "Cash" ? "active" : ""}`}
+            >
+              <Icon name="cash" /> Cash
+            </button>
+            <button
+              onClick={() => setMethod("Card")}
+              className={`payment-button ${method === "Card" ? "active" : ""}`}
+            >
+              <Icon name="card" /> Card
+            </button>
+          </div>
+          <button
+            disabled={!cart.length || paying}
+            onClick={checkout}
+            className="primary-button w-full justify-center"
+          >
+            {paying ? (
+              "Processing…"
+            ) : (
+              <>
+                Charge <Money value={total} /> <Icon name="arrow" />
+              </>
+            )}
+          </button>
+        </div>
+      </aside>
+      {receipt && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0e1b13]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#dcfce7] text-[#166534]">
+              <Icon name="check" size={24} />
+            </div>
+            <h3 className="text-center font-display text-2xl">Payment complete</h3>
+            <p className="mt-1 text-center text-sm text-[#7a827b]">Receipt {receipt.id}</p>
+            <div className="my-5 border-y border-dashed border-[#d8ddd5] py-4">
+              {receipt.items.map((i) => (
+                <div className="mb-2 flex justify-between text-sm" key={i.productId}>
+                  <span>
+                    {i.quantity} × {i.name}
+                  </span>
+                  <span>
+                    <Money value={i.price * i.quantity} />
+                  </span>
+                </div>
+              ))}
+              <div className="mt-3 flex justify-between border-t border-[#e4e7e1] pt-3 font-bold">
+                <span>Total</span>
+                <span>
+                  <Money value={receipt.total} />
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={printCurrentReceipt}
+                className="secondary-button flex-1 justify-center"
+              >
+                <Icon name="printer" /> Print
+              </button>
+              {receipt.method === "Cash" && role !== "cashier" && (
+                <button
+                  onClick={manuallyOpenDrawer}
+                  className="secondary-button flex-1 justify-center"
+                >
+                  <Icon name="cash" /> Open drawer
+                </button>
+              )}
+              <button
+                onClick={() => setReceipt(null)}
+                className="primary-button flex-1 justify-center"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Expenses({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (data: State) => void;
+  notify: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
+    today.getDate(),
+  ).padStart(2, "0")}`;
+  const [tab, setTab] = useState<"operating" | "asset">("operating");
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    date: todayKey,
+    description: "",
+    category: "Office supplies",
+    merchant: "",
+    amount: "",
+    method: "Card",
+    classification: "operating",
+    receiptNumber: "",
+    notes: "",
+  });
+  const displayed = data.expenses.filter((expense) => expense.classification === tab);
+  const operatingTotal = data.expenses
+    .filter((expense) => expense.classification === "operating" && expense.status === "approved")
+    .reduce((sum, expense) => sum + expense.amount, 0);
+  const assetTotal = data.expenses
+    .filter((expense) => expense.classification === "asset" && expense.status === "approved")
+    .reduce((sum, expense) => sum + expense.amount, 0);
+  const pendingCount = data.expenses.filter((expense) => expense.status === "pending").length;
+
+  async function recordExpense(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const result = await request("/expenses", role, {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      onData(result.state);
+      setShowForm(false);
+      setTab(result.expense.classification);
+      setForm({
+        date: todayKey,
+        description: "",
+        category: "Office supplies",
+        merchant: "",
+        amount: "",
+        method: "Card",
+        classification: "operating",
+        receiptNumber: "",
+        notes: "",
+      });
+      notify(
+        role === "owner"
+          ? `${result.expense.description} recorded`
+          : "Expense submitted for owner approval",
+      );
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function approveExpense(expense: Expense) {
+    try {
+      const result = await request(`/expenses/${expense.id}/approve`, role, { method: "PUT" });
+      onData(result.state);
+      notify(`${expense.description} approved`);
+    } catch (error) {
+      notify((error as Error).message);
+    }
+  }
+
+  async function deleteExpense(expense: Expense) {
+    try {
+      const result = await request(`/expenses/${expense.id}`, role, { method: "DELETE" });
+      onData(result.state);
+      notify(`${expense.description} removed`);
+    } catch (error) {
+      notify((error as Error).message);
+    }
+  }
+
+  const categories =
+    form.classification === "asset"
+      ? ["Shop equipment", "Furniture", "Computers & technology", "Fixtures", "Vehicles", "Other"]
+      : [
+          "Office supplies",
+          "Utilities",
+          "Rent",
+          "Repairs & maintenance",
+          "Staff expenses",
+          "Marketing",
+          "Transport",
+          "Other",
+        ];
+
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Shop spending")}</p>
+          <h2 className="font-display text-3xl">{t("Expenses & assets")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Track operating costs separately from long-term equipment and furniture.
+          </p>
+        </div>
+        <button onClick={() => setShowForm(true)} className="primary-button">
+          <Icon name="plus" /> {t("Record purchase")}
+        </button>
+      </div>
+
+      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+        <Metric
+          label="Operating expenses"
+          value={<Money value={operatingTotal} />}
+          note="Approved shop costs"
+          icon="expenses"
+        />
+        <Metric
+          label="Asset value"
+          value={<Money value={assetTotal} />}
+          note="Equipment and furniture"
+          icon="box"
+        />
+        <Metric
+          label="Awaiting approval"
+          value={`${pendingCount}`}
+          note={role === "owner" ? "Review manager submissions" : "Submitted to owner"}
+          icon="bell"
+          warning={pendingCount > 0}
+        />
+      </div>
+
+      <div className="mb-5 flex w-fit rounded-xl bg-[#e8ebe4] p-1">
+        <button
+          onClick={() => setTab("operating")}
+          className={`tab-button ${tab === "operating" ? "active" : ""}`}
+        >
+          Operating expenses
+        </button>
+        <button
+          onClick={() => setTab("asset")}
+          className={`tab-button ${tab === "asset" ? "active" : ""}`}
+        >
+          Asset register
+        </button>
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
+          <div>
+            <h3 className="section-title">
+              {tab === "operating" ? t("Operating expense ledger") : t("Shop asset register")}
+            </h3>
+            <p className="mt-1 text-xs text-[#7c847e]">
+              {tab === "operating"
+                ? "Recurring and consumable business costs"
+                : "Furniture, computers, printers, and durable equipment"}
+            </p>
+          </div>
+          <span className="badge">{displayed.length} records</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{tab === "asset" ? "Asset" : "Expense"}</th>
+                <th>Date</th>
+                <th>Category</th>
+                <th>Merchant / payment</th>
+                <th>Recorded by</th>
+                <th>Status</th>
+                <th className="text-right">Amount</th>
+                {role === "owner" && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {displayed.map((expense) => (
+                <tr key={expense.id}>
+                  <td>
+                    <div className="font-semibold text-[#0f172a]">{expense.description}</div>
+                    <div className="text-xs text-[#94a3b8]">
+                      {expense.receiptNumber
+                        ? `Receipt ${expense.receiptNumber}`
+                        : "No receipt number"}
+                    </div>
+                  </td>
+                  <td>
+                    {new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(
+                      new Date(`${expense.date}T00:00:00`),
+                    )}
+                  </td>
+                  <td>
+                    <span className="badge">{expense.category}</span>
+                  </td>
+                  <td>
+                    <div className="font-medium">{expense.merchant || "No merchant"}</div>
+                    <div className="text-xs text-[#94a3b8]">{expense.method}</div>
+                  </td>
+                  <td>{expense.createdBy}</td>
+                  <td>
+                    <span
+                      className={`badge ${expense.status === "approved" ? "success" : "purple"}`}
+                    >
+                      {expense.status}
+                    </span>
+                  </td>
+                  <td className="text-right font-semibold">
+                    <Money value={expense.amount} />
+                  </td>
+                  {role === "owner" && (
+                    <td>
+                      <div className="flex justify-end gap-1">
+                        {expense.status === "pending" && (
+                          <button
+                            onClick={() => approveExpense(expense)}
+                            className="rounded-lg bg-[#dcfce7] px-2.5 py-1.5 text-[10px] font-bold text-[#166534]"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        <button
+                          onClick={() => deleteExpense(expense)}
+                          className="grid h-7 w-7 place-items-center rounded-lg text-[#94a3b8] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                          aria-label={`Delete ${expense.description}`}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!displayed.length && (
+            <div className="grid min-h-64 place-items-center p-8 text-center">
+              <div>
+                <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
+                  <Icon name={tab === "asset" ? "box" : "expenses"} />
+                </div>
+                <p className="text-sm font-semibold">
+                  No {tab === "asset" ? "assets" : "expenses"} recorded
+                </p>
+                <p className="mt-1 text-xs text-[#94a3b8]">
+                  Use Record purchase to add the first one.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {showForm && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={recordExpense}
+            className="my-5 w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between border-b border-[#e2e8f0] p-5 md:p-6">
+              <div>
+                <p className="eyebrow">New purchase</p>
+                <h3 className="font-display text-2xl">Record shop spending</h3>
+                <p className="mt-1 text-xs text-[#7c847e]">
+                  Merchandise for resale should still be entered through Receiving.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="icon-button text-lg"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
+              <label className="field-label md:col-span-2">
+                Purchase type
+                <select
+                  value={form.classification}
+                  onChange={(event) => {
+                    const classification = event.target.value;
+                    setForm({
+                      ...form,
+                      classification,
+                      category: classification === "asset" ? "Shop equipment" : "Office supplies",
+                    });
+                  }}
+                >
+                  <option value="operating">Operating expense — supplies, rent, utilities</option>
+                  <option value="asset">Asset purchase — furniture, PC, equipment</option>
+                </select>
+              </label>
+              <label className="field-label md:col-span-2">
+                Description
+                <input
+                  autoFocus
+                  required
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  placeholder="e.g. Receipt printer paper"
+                />
+              </label>
+              <label className="field-label">
+                Purchase date
+                <input
+                  type="date"
+                  required
+                  value={form.date}
+                  onChange={(event) => setForm({ ...form, date: event.target.value })}
+                />
+              </label>
+              <label className="field-label">
+                Category
+                <select
+                  value={form.category}
+                  onChange={(event) => setForm({ ...form, category: event.target.value })}
+                >
+                  {categories.map((category) => (
+                    <option key={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-label">
+                Merchant or store
+                <input
+                  list="expense-merchants"
+                  value={form.merchant}
+                  onChange={(event) => setForm({ ...form, merchant: event.target.value })}
+                  placeholder="Optional supplier"
+                />
+                <datalist id="expense-merchants">
+                  {data.merchants.map((merchant) => (
+                    <option key={merchant.id} value={merchant.name} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="field-label">
+                Amount
+                <input
+                  type="number"
+                  min=".01"
+                  step=".01"
+                  required
+                  value={form.amount}
+                  onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                  placeholder="0.00"
+                />
+              </label>
+              <label className="field-label">
+                Payment method
+                <select
+                  value={form.method}
+                  onChange={(event) => setForm({ ...form, method: event.target.value })}
+                >
+                  <option>Cash</option>
+                  <option>Card</option>
+                  <option>Bank transfer</option>
+                </select>
+              </label>
+              <label className="field-label">
+                Receipt or invoice number
+                <input
+                  value={form.receiptNumber}
+                  onChange={(event) => setForm({ ...form, receiptNumber: event.target.value })}
+                  placeholder="Optional"
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                Notes
+                <textarea
+                  className="min-h-20 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
+                  value={form.notes}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  placeholder="Condition, assigned location, or other details…"
+                />
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
+              <p className="hidden text-[11px] text-[#64748b] sm:block">
+                {role === "manager"
+                  ? "This will require owner approval."
+                  : "Owner entries are approved immediately."}
+              </p>
+              <div className="ml-auto flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="secondary-button"
+                >
+                  Cancel
+                </button>
+                <button disabled={saving} className="primary-button">
+                  {saving ? "Saving…" : "Record purchase"}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Merchants({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (data: State) => void;
+  notify: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<"merchants" | "history">("merchants");
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    name: "",
+    contact: "",
+    phone: "",
+    address: "",
+    paymentTerms: "Due on receipt",
+    balance: "",
+    notes: "",
+  });
+
+  async function registerMerchant(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const result = await request("/merchants", role, {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      onData(result.state);
+      setForm({
+        name: "",
+        contact: "",
+        phone: "",
+        address: "",
+        paymentTerms: "Due on receipt",
+        balance: "",
+        notes: "",
+      });
+      setShowForm(false);
+      setTab("merchants");
+      notify(`${result.merchant.name} registered`);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-[1300px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Records")}</p>
+          <h2 className="font-display text-3xl">{t("Merchants & history")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Supplier accounts and a complete movement trail.
+          </p>
+        </div>
+        <button onClick={() => setShowForm(true)} className="primary-button">
+          <Icon name="plus" /> {t("Register merchant")}
+        </button>
+      </div>
+      <div className="mb-5 flex w-fit rounded-xl bg-[#e8ebe4] p-1">
+        <button
+          onClick={() => setTab("merchants")}
+          className={`tab-button ${tab === "merchants" ? "active" : ""}`}
+        >
+          {t("Merchants")}
+        </button>
+        <button
+          onClick={() => setTab("history")}
+          className={`tab-button ${tab === "history" ? "active" : ""}`}
+        >
+          {t("Activity history")}
+        </button>
+      </div>
+      {tab === "merchants" ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {data.merchants.map((m, i) => (
+            <div key={m.id} className="card p-5">
+              <div className="mb-6 flex items-start justify-between">
+                <div
+                  className={`grid h-11 w-11 place-items-center rounded-xl text-sm font-bold ${i === 0 ? "bg-[#e4edc1] text-[#425322]" : i === 1 ? "bg-[#e7e3f1] text-[#55466d]" : "bg-[#f2e0d4] text-[#734a35]"}`}
+                >
+                  {m.name
+                    .split(" ")
+                    .map((w) => w[0])
+                    .slice(0, 2)
+                    .join("")}
+                </div>
+                <button className="icon-button">
+                  <Icon name="chevron" size={17} />
+                </button>
+              </div>
+              <h3 className="font-display text-xl">{m.name}</h3>
+              <p className="mt-1 text-xs text-[#7a827b]">
+                {m.contact} · {m.phone}
+              </p>
+              {m.address && <p className="mt-2 line-clamp-1 text-xs text-[#8a918b]">{m.address}</p>}
+              <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#e4e7e1] pt-4">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">Outstanding</p>
+                  <p className={`mt-1 font-semibold ${m.balance ? "text-[#b45b43]" : ""}`}>
+                    <Money value={m.balance} />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">Total paid</p>
+                  <p className="mt-1 font-semibold">
+                    <Money value={m.paid} />
+                  </p>
+                </div>
+              </div>
+              {m.paymentTerms && (
+                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#f8fafc] px-3 py-2 text-[11px]">
+                  <span className="text-[#94a3b8]">Payment terms</span>
+                  <span className="font-semibold text-[#475569]">{m.paymentTerms}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="card overflow-hidden">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Date & time</th>
+                  <th>Details</th>
+                  <th>Staff member</th>
+                  <th className="text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.history.map((h) => (
+                  <tr key={h.id}>
+                    <td>
+                      <span
+                        className={`badge ${h.type === "Receiving" ? "success" : h.type === "Payment" ? "purple" : h.type === "Adjustment" ? "danger" : ""}`}
+                      >
+                        {h.type}
+                      </span>
+                    </td>
+                    <td>{dateTime(h.at)}</td>
+                    <td>
+                      <div className="font-semibold">{h.title}</div>
+                      <div className="text-xs text-[#858d86]">{h.detail}</div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
+                          {(h.actor || "System")
+                            .split(" ")
+                            .map((part) => part[0])
+                            .slice(0, 2)
+                            .join("")}
+                        </span>
+                        <span className="text-xs font-medium">{h.actor || "System"}</span>
+                      </div>
+                    </td>
+                    <td className="text-right font-semibold">
+                      {h.amount ? <Money value={h.amount} /> : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {showForm && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={registerMerchant}
+            className="my-6 w-full max-w-2xl rounded-3xl bg-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between border-b border-[#e2e8f0] p-5 md:p-6">
+              <div>
+                <p className="eyebrow">New supplier</p>
+                <h3 className="font-display text-2xl">Register a merchant</h3>
+                <p className="mt-1 text-xs text-[#7c847e]">
+                  This merchant will immediately appear in Receiving.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="icon-button text-lg"
+                aria-label="Close merchant form"
+              >
+                ×
+              </button>
+            </div>
+            <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
+              <label className="field-label md:col-span-2">
+                Business or merchant name
+                <input
+                  autoFocus
+                  required
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  placeholder="e.g. Harbor Textile Company"
+                />
+              </label>
+              <label className="field-label">
+                Contact person
+                <input
+                  required
+                  value={form.contact}
+                  onChange={(event) => setForm({ ...form, contact: event.target.value })}
+                  placeholder="Full name"
+                />
+              </label>
+              <label className="field-label">
+                Phone number
+                <input
+                  required
+                  type="tel"
+                  value={form.phone}
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                  placeholder="+1 555 0123"
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                Business address
+                <input
+                  value={form.address}
+                  onChange={(event) => setForm({ ...form, address: event.target.value })}
+                  placeholder="Street, city, region"
+                />
+              </label>
+              <label className="field-label">
+                Payment terms
+                <select
+                  value={form.paymentTerms}
+                  onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })}
+                >
+                  <option>Due on receipt</option>
+                  <option>Net 7 days</option>
+                  <option>Net 15 days</option>
+                  <option>Net 30 days</option>
+                  <option>Pay on delivery</option>
+                </select>
+              </label>
+              <label className="field-label">
+                Opening balance
+                <input
+                  type="number"
+                  min="0"
+                  step=".01"
+                  value={form.balance}
+                  onChange={(event) => setForm({ ...form, balance: event.target.value })}
+                  placeholder="0.00"
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                Notes
+                <textarea
+                  className="min-h-24 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
+                  value={form.notes}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  placeholder="Products supplied, delivery schedule, or other details…"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
+              <button type="button" onClick={() => setShowForm(false)} className="secondary-button">
+                Cancel
+              </button>
+              <button disabled={saving} className="primary-button">
+                {saving ? (
+                  "Saving merchant…"
+                ) : (
+                  <>
+                    <Icon name="check" /> Register merchant
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HardwareSetup({ role, notify }: { role: Role; notify: (message: string) => void }) {
+  const { t } = useI18n();
+  const [settings, setSettings] = useState<HardwareSettings>(() => loadHardwareSettings());
+  const [printers, setPrinters] = useState<string[]>([]);
+  const [connected, setConnected] = useState(hardwareConnected());
+  const [working, setWorking] = useState("");
+
+  async function connect() {
+    setWorking("connect");
+    try {
+      const found = await connectHardware();
+      setPrinters(found);
+      setConnected(true);
+      setSettings((current) => ({
+        ...current,
+        receiptPrinter:
+          current.receiptPrinter ||
+          found.find((name) => /receipt|pos|ipr|ice|80/i.test(name)) ||
+          "",
+        labelPrinter:
+          current.labelPrinter || found.find((name) => /zebra|zd220|label/i.test(name)) || "",
+      }));
+      notify(`${found.length} printer${found.length === 1 ? "" : "s"} found`);
+    } catch {
+      setConnected(false);
+      notify("QZ Tray is not running on this computer");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  function save() {
+    saveHardwareSettings(settings);
+    notify("Hardware settings saved on this POS computer");
+  }
+
+  async function testReceipt() {
+    setWorking("receipt");
+    try {
+      saveHardwareSettings(settings);
+      await printReceipt({
+        id: "TEST-001",
+        at: new Date().toISOString(),
+        cashier: "Hardware test",
+        method: "Cash",
+        subtotal: 10,
+        discount: 0,
+        total: 10,
+        items: [{ name: "Receipt printer test", quantity: 1, price: 10 }],
+      });
+      notify("Test receipt sent to printer");
+    } catch (error) {
+      notify((error as Error).message || "Receipt printer test failed");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  async function testLabel() {
+    setWorking("label");
+    try {
+      saveHardwareSettings(settings);
+      await printProductLabels(
+        {
+          name: "Zebra label test",
+          barcode: "59019999",
+          price: 25,
+          size: "M",
+          color: "Black",
+        },
+        1,
+        settings,
+      );
+      notify("Test label sent to Zebra printer");
+    } catch (error) {
+      notify((error as Error).message || "Label printer test failed");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  async function testDrawer() {
+    setWorking("drawer");
+    try {
+      saveHardwareSettings(settings);
+      await openCashDrawer(settings);
+      request("/hardware-events", role, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Opened from Hardware settings" }),
+      }).catch(() => undefined);
+      notify("Cash drawer pulse sent");
+    } catch (error) {
+      notify((error as Error).message || "Cash drawer did not respond");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-[1200px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Windows POS</p>
+          <h2 className="font-display text-3xl">{t("Hardware")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Connect the Zebra ZD220, 80 mm receipt printer, scanner, and cash drawer.
+          </p>
+        </div>
+        <div
+          className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
+            connected ? "bg-[#dcfce7] text-[#166534]" : "bg-[#f1f5f9] text-[#64748b]"
+          }`}
+        >
+          <span className={`h-2 w-2 rounded-full ${connected ? "bg-[#22c55e]" : "bg-[#94a3b8]"}`} />
+          {connected ? "QZ Tray connected" : "QZ Tray disconnected"}
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[.8fr_1.2fr]">
+        <div className="space-y-5">
+          <section className="card p-5">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#eff6ff] text-[#2563eb]">
+                <Icon name="hardware" />
+              </div>
+              <div>
+                <h3 className="section-title">Local print bridge</h3>
+                <p className="mt-0.5 text-xs text-[#7c847e]">Required on this Windows computer</p>
+              </div>
+            </div>
+            <ol className="space-y-3 text-xs leading-relaxed text-[#475569]">
+              <li className="flex gap-2">
+                <span className="font-bold text-[#16a34a]">1.</span> Install and start QZ Tray on
+                the POS computer.
+              </li>
+              <li className="flex gap-2">
+                <span className="font-bold text-[#16a34a]">2.</span> Install the Zebra ZD220 and
+                receipt-printer Windows drivers.
+              </li>
+              <li className="flex gap-2">
+                <span className="font-bold text-[#16a34a]">3.</span> Connect the cash drawer to the
+                receipt printer’s DK/DRAWER port.
+              </li>
+            </ol>
+            <button
+              onClick={connect}
+              disabled={working === "connect"}
+              className="primary-button mt-5 w-full justify-center"
+            >
+              <Icon name="hardware" />
+              {working === "connect" ? "Connecting…" : "Connect & find printers"}
+            </button>
+            {connected && (
+              <button
+                onClick={async () => {
+                  await disconnectHardware();
+                  setConnected(false);
+                  setPrinters([]);
+                }}
+                className="mt-3 w-full text-center text-[11px] font-semibold text-[#64748b]"
+              >
+                Disconnect QZ Tray
+              </button>
+            )}
+          </section>
+
+          <section className="card p-5">
+            <h3 className="section-title">Barcode scanner</h3>
+            <p className="mt-2 text-xs leading-relaxed text-[#64748b]">
+              Your USB scanner works as a keyboard. No QZ configuration is required. Configure its
+              suffix to send Enter after each barcode.
+            </p>
+            <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f0fdf4] p-3 text-xs font-semibold text-[#166534]">
+              <Icon name="check" size={16} /> USB HID mode supported
+            </div>
+          </section>
+        </div>
+
+        <section className="card h-fit p-5 md:p-6">
+          <div className="mb-6">
+            <h3 className="section-title">Printer assignments</h3>
+            <p className="mt-1 text-xs text-[#7c847e]">
+              Settings are stored locally because each register can use different devices.
+            </p>
+          </div>
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-[#e2e8f0] p-4">
+              <div className="mb-4 flex items-start justify-between">
+                <div>
+                  <h4 className="text-sm font-bold">80 mm receipt printer</h4>
+                  <p className="mt-1 text-[11px] text-[#64748b]">
+                    ESC/POS · USB or Ethernet · drawer output
+                  </p>
+                </div>
+                <span className="badge">iPR-200</span>
+              </div>
+              <label className="field-label">
+                Windows printer name
+                <select
+                  value={settings.receiptPrinter}
+                  onChange={(event) =>
+                    setSettings({ ...settings, receiptPrinter: event.target.value })
+                  }
+                >
+                  <option value="">Choose receipt printer</option>
+                  {printers.map((printer) => (
+                    <option key={printer}>{printer}</option>
+                  ))}
+                  {settings.receiptPrinter && !printers.includes(settings.receiptPrinter) && (
+                    <option>{settings.receiptPrinter}</option>
+                  )}
+                </select>
+              </label>
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                <label className="flex items-center gap-3 rounded-xl bg-[#f8fafc] p-3 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={settings.autoPrintReceipt}
+                    onChange={(event) =>
+                      setSettings({ ...settings, autoPrintReceipt: event.target.checked })
+                    }
+                  />
+                  Auto-print receipts
+                </label>
+                <label className="flex items-center gap-3 rounded-xl bg-[#f8fafc] p-3 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={settings.autoOpenDrawer}
+                    onChange={(event) =>
+                      setSettings({ ...settings, autoOpenDrawer: event.target.checked })
+                    }
+                  />
+                  Open drawer for cash
+                </label>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={testReceipt}
+                  disabled={!settings.receiptPrinter || working === "receipt"}
+                  className="secondary-button"
+                >
+                  <Icon name="printer" /> {working === "receipt" ? "Printing…" : "Test receipt"}
+                </button>
+                <button
+                  onClick={testDrawer}
+                  disabled={!settings.receiptPrinter || working === "drawer"}
+                  className="secondary-button"
+                >
+                  <Icon name="cash" /> {working === "drawer" ? "Opening…" : "Open drawer"}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#e2e8f0] p-4">
+              <div className="mb-4 flex items-start justify-between">
+                <div>
+                  <h4 className="text-sm font-bold">Barcode label printer</h4>
+                  <p className="mt-1 text-[11px] text-[#64748b]">ZPL · USB · 203 DPI</p>
+                </div>
+                <span className="badge success">Zebra ZD220</span>
+              </div>
+              <label className="field-label">
+                Windows printer name
+                <select
+                  value={settings.labelPrinter}
+                  onChange={(event) =>
+                    setSettings({ ...settings, labelPrinter: event.target.value })
+                  }
+                >
+                  <option value="">Choose Zebra printer</option>
+                  {printers.map((printer) => (
+                    <option key={printer}>{printer}</option>
+                  ))}
+                  {settings.labelPrinter && !printers.includes(settings.labelPrinter) && (
+                    <option>{settings.labelPrinter}</option>
+                  )}
+                </select>
+              </label>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <label className="field-label">
+                  Label width (mm)
+                  <input
+                    type="number"
+                    min="20"
+                    max="104"
+                    value={settings.labelWidthMm}
+                    onChange={(event) =>
+                      setSettings({ ...settings, labelWidthMm: Number(event.target.value) })
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Label height (mm)
+                  <input
+                    type="number"
+                    min="15"
+                    max="100"
+                    value={settings.labelHeightMm}
+                    onChange={(event) =>
+                      setSettings({ ...settings, labelHeightMm: Number(event.target.value) })
+                    }
+                  />
+                </label>
+              </div>
+              <button
+                onClick={testLabel}
+                disabled={!settings.labelPrinter || working === "label"}
+                className="secondary-button mt-4"
+              >
+                <Icon name="printer" /> {working === "label" ? "Printing…" : "Test Zebra label"}
+              </button>
+            </div>
+          </div>
+          <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#e2e8f0] pt-5">
+            <p className="text-[11px] text-[#64748b]">
+              Manual drawer opening is available to {role === "owner" ? "owners" : "managers"} from
+              this screen.
+            </p>
+            <button onClick={save} className="primary-button flex-none">
+              <Icon name="check" /> Save hardware
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SessionControl({
+  data,
+  staff,
+  role,
+  onSwitch,
+}: {
+  data: State;
+  staff: Pick<StaffMember, "name" | "username" | "role">;
+  role: Role;
+  onSwitch: () => void;
+}) {
+  const { t } = useI18n();
+  const loginHistory = data.history.filter((entry) => entry.type === "Login").slice(0, 20);
+  const permissions = {
+    owner: [
+      "View financial reports and profit",
+      "Manage staff accounts",
+      "Approve and delete expenses",
+      "Change prices and manage merchants",
+      "Receive stock and run checkout",
+    ],
+    manager: [
+      "Receive stock and manage inventory",
+      "Submit shop expenses",
+      "Run checkout and apply manager discounts",
+      "View operational activity",
+    ],
+    cashier: [
+      "Scan items and run checkout",
+      "Take cash or card payments",
+      "Print customer receipts",
+      "Apply discounts up to 10%",
+    ],
+  }[role];
+
+  return (
+    <div className="mx-auto max-w-[1200px]">
+      <div className="mb-7">
+        <p className="eyebrow">{t("Session control")}</p>
+        <h2 className="font-display text-3xl">{t("Current session")}</h2>
+        <p className="mt-2 text-sm text-[#687168]">
+          Review who is signed in, their permissions, and recent account access.
+        </p>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[.85fr_1.15fr]">
+        <div className="space-y-5">
+          <section className="card overflow-hidden">
+            <div className="bg-[#1e293b] p-6 text-white">
+              <div className="mb-6 flex items-start justify-between">
+                <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[#22c55e] text-lg font-bold text-[#052e16]">
+                  {staff.name
+                    .split(" ")
+                    .map((part) => part[0])
+                    .slice(0, 2)
+                    .join("")}
+                </div>
+                <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-semibold">
+                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Active now
+                </span>
+              </div>
+              <h3 className="font-display text-2xl">{staff.name}</h3>
+              <p className="mt-1 text-sm text-white/55">@{staff.username}</p>
+              <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4">
+                <span className="text-xs text-white/50">Access level</span>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold capitalize">
+                  {role}
+                </span>
+              </div>
+            </div>
+            <div className="p-5">
+              <button onClick={onSwitch} className="primary-button w-full justify-center">
+                <Icon name="logout" /> {t("Switch staff account")}
+              </button>
+              <p className="mt-3 text-center text-[11px] leading-relaxed text-[#64748b]">
+                A successful account switch creates a new login event in activity history.
+              </p>
+            </div>
+          </section>
+
+          <section className="card p-5">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
+                <Icon name="check" />
+              </div>
+              <div>
+                <h3 className="section-title">{t("Access permissions")}</h3>
+                <p className="mt-0.5 text-xs text-[#7c847e] capitalize">{role} capabilities</p>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {permissions.map((permission) => (
+                <div key={permission} className="flex items-start gap-2.5 text-xs text-[#475569]">
+                  <span className="mt-0.5 text-[#16a34a]">
+                    <Icon name="check" size={14} />
+                  </span>
+                  {permission}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <section className="card h-fit overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
+            <div>
+              <h3 className="section-title">{t("Login history")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Successful staff sessions recorded by the system.
+              </p>
+            </div>
+            <span className="badge">{loginHistory.length} sessions</span>
+          </div>
+          {loginHistory.length ? (
+            <div className="divide-y divide-[#f1f5f9]">
+              {loginHistory.map((entry) => (
+                <div key={entry.id} className="flex items-center gap-3 p-4 md:px-6">
+                  <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f1f5f9] text-xs font-bold text-[#475569]">
+                    {(entry.actor || "Staff")
+                      .split(" ")
+                      .map((part) => part[0])
+                      .slice(0, 2)
+                      .join("")}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold">{entry.title}</div>
+                    <div className="mt-0.5 text-xs text-[#94a3b8]">{entry.detail}</div>
+                  </div>
+                  <div className="text-right text-[11px] text-[#64748b]">{dateTime(entry.at)}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid min-h-72 place-items-center p-8 text-center">
+              <div>
+                <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
+                  <Icon name="sessions" />
+                </div>
+                <p className="text-sm font-semibold">No login history yet</p>
+                <p className="mt-1 text-xs text-[#94a3b8]">New staff sign-ins will appear here.</p>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function StaffAccounts({
+  data,
+  role,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  onData: (data: State) => void;
+  notify: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [form, setForm] = useState({ name: "", username: "", role: "cashier" });
+  const [saving, setSaving] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    username: string;
+    temporaryPin: string;
+  } | null>(null);
+
+  async function createAccount(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const result = await request("/staff", role, {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      onData(result.state);
+      setCredentials(result.credentials);
+      setForm({ name: "", username: "", role: "cashier" });
+      notify("Staff account created");
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-[1300px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Owner controls")}</p>
+          <h2 className="font-display text-3xl">{t("Staff accounts")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Create cashier and manager access without sharing owner financials.
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
+          {data.staff.filter((member) => member.status === "active").length} active accounts
+        </div>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1fr_390px]">
+        <section className="card overflow-hidden">
+          <div className="border-b border-[#e2e8f0] p-5 md:px-6">
+            <h3 className="section-title">Your team</h3>
+            <p className="mt-1 text-xs text-[#7c847e]">
+              Managers can receive stock; cashiers are checkout-only.
+            </p>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Team member</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Last active</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.staff.map((member) => (
+                  <tr key={member.id}>
+                    <td>
+                      <div className="flex items-center gap-3">
+                        <div className="grid h-9 w-9 place-items-center rounded-full bg-[#e2e8f0] text-xs font-bold text-[#334155]">
+                          {member.name
+                            .split(" ")
+                            .map((part) => part[0])
+                            .slice(0, 2)
+                            .join("")}
+                        </div>
+                        <div>
+                          <div className="font-semibold text-[#0f172a]">{member.name}</div>
+                          <div className="text-xs text-[#8a918b]">@{member.username}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${member.role === "manager" ? "purple" : member.role === "owner" ? "success" : ""}`}
+                      >
+                        {member.role}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${member.status === "active" ? "text-[#15803d]" : "text-[#a16207]"}`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#22c55e]" : "bg-[#eab308]"}`}
+                        />
+                        {member.status === "active" ? "Active" : "Invite pending"}
+                      </span>
+                    </td>
+                    <td className="text-xs text-[#7a827b]">
+                      {member.lastActive ? dateTime(member.lastActive) : "Not signed in yet"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <form onSubmit={createAccount} className="card h-fit p-5 md:p-6">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
+              <Icon name="staff" />
+            </div>
+            <div>
+              <h3 className="section-title">{t("Create an account")}</h3>
+              <p className="mt-1 text-xs text-[#7c847e]">Owner access is never assigned here.</p>
+            </div>
+          </div>
+          <div className="space-y-4">
+            <label className="field-label">
+              Staff name
+              <input
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="e.g. Jordan Lee"
+                required
+              />
+            </label>
+            <label className="field-label">
+              Username
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#94a3b8]">
+                  @
+                </span>
+                <input
+                  className="pl-8!"
+                  value={form.username}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      username: event.target.value.toLowerCase().replace(/\s/g, ""),
+                    })
+                  }
+                  placeholder="jordan"
+                  minLength={3}
+                  required
+                />
+              </div>
+            </label>
+            <label className="field-label">
+              Access level
+              <select
+                value={form.role}
+                onChange={(event) => setForm({ ...form, role: event.target.value })}
+              >
+                <option value="cashier">Cashier — checkout only</option>
+                <option value="manager">Manager — stock and checkout</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-5 rounded-xl bg-[#f8fafc] p-3.5 text-[11px] leading-relaxed text-[#64748b]">
+            A temporary 4-digit PIN will be generated once. Give it directly to the staff member so
+            they can activate their account.
+          </div>
+          <button disabled={saving} className="primary-button mt-5 w-full justify-center">
+            {saving ? (
+              "Creating account…"
+            ) : (
+              <>
+                <Icon name="plus" /> {t("Create staff account")}
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+
+      {credentials && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#dcfce7] text-[#166534]">
+              <Icon name="check" size={24} />
+            </div>
+            <h3 className="text-center font-display text-2xl">Account ready</h3>
+            <p className="mx-auto mt-2 max-w-xs text-center text-sm leading-relaxed text-[#64748b]">
+              Share these sign-in details securely. The temporary PIN is only shown now.
+            </p>
+            <div className="my-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                  Username
+                </p>
+                <p className="mt-2 font-semibold">@{credentials.username}</p>
+              </div>
+              <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#16a34a]">
+                  Temporary PIN
+                </p>
+                <p className="mt-2 font-mono text-xl font-bold tracking-[.25em] text-[#166534]">
+                  {credentials.temporaryPin}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setCredentials(null)}
+              className="primary-button w-full justify-center"
+            >
+              I saved the details
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

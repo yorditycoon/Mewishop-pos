@@ -1,0 +1,10 @@
+{
+  "description": "Manage retail inventory, supplier deliveries, barcode labeling, and checkout while tracking sales and profit with role-based access for owners and cashiers.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
