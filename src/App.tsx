@@ -1,8 +1,14 @@
-import { createContext, FormEvent, useContext, useEffect, useMemo, useState } from "react";
-import { projectId, publicAnonKey } from "../utils/supabase/info";
+import {
+  createContext,
+  FormEvent,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { restoreAuthSession, signOutAuth, supabaseRequest } from "./api";
 import {
   connectHardware,
-  defaultHardwareSettings,
   disconnectHardware,
   hardwareConnected,
   loadHardwareSettings,
@@ -103,7 +109,6 @@ type State = {
   expenses: Expense[];
 };
 
-const api = `https://${projectId}.supabase.co/functions/v1/make-server-162f7927`;
 const formatAmount = (n: number) =>
   new Intl.NumberFormat("en-AE", {
     minimumFractionDigits: 2,
@@ -143,7 +148,7 @@ const fallback: State = {
   staff: [],
   expenses: [],
 };
-let requestStaff = { name: "Elena Ortiz", username: "elena" };
+let requestStaff = { name: "Staff", username: "staff" };
 
 const amharic: Record<string, string> = {
   Overview: "አጠቃላይ",
@@ -162,6 +167,7 @@ const amharic: Record<string, string> = {
   "Store open": "ሱቁ ክፍት ነው",
   Switch: "ቀይር",
   "Switch account": "መለያ ቀይር",
+  "Sign out": "ውጣ",
   Notifications: "ማሳወቂያዎች",
   "Mark all read": "ሁሉንም እንደተነበበ አድርግ",
   "Open register": "መሸጫ ክፈት",
@@ -210,7 +216,6 @@ const amharic: Record<string, string> = {
   "Login history": "የመግቢያ ታሪክ",
   "Switch staff account": "የሰራተኛ መለያ ቀይር",
   "Access permissions": "የመዳረሻ ፈቃዶች",
-  "Good morning, Elena.": "እንደምን አደሩ፣ ኤሌና።",
   "New delivery": "አዲስ ዕቃ",
   "Stock room": "የዕቃ ማከማቻ",
   "Register 01": "መሸጫ 01",
@@ -406,28 +411,18 @@ function Icon({ name, size = 19 }: { name: string; size?: number }) {
 }
 
 function request(path: string, role: Role, options?: RequestInit) {
-  return fetch(`${api}${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${publicAnonKey}`,
-      "Content-Type": "application/json",
-      "x-role": role,
-      "x-staff-name": requestStaff.name,
-      "x-username": requestStaff.username,
-      ...(options?.headers || {}),
-    },
-  }).then(async (response) => {
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Something went wrong");
-    return data;
-  });
+  return supabaseRequest(path, role, requestStaff.name, options);
 }
 
 export default function App() {
+  const [staff, setStaff] = useState<Pick<
+    StaffMember,
+    "name" | "username" | "role"
+  > | null>(null);
   const [role, setRole] = useState<Role>("owner");
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [data, setData] = useState<State>(fallback);
-  const [loading, setLoading] = useState(true);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [toast, setToast] = useState("");
   const [showLogin, setShowLogin] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -435,11 +430,6 @@ export default function App() {
   const [language, setLanguage] = useState<Language>(
     () => (localStorage.getItem("debre-mewi-language") as Language) || "en",
   );
-  const [staff, setStaff] = useState<Pick<StaffMember, "name" | "username" | "role">>({
-    name: "Elena Ortiz",
-    username: "elena",
-    role: "owner",
-  });
 
   useEffect(() => {
     document.title = "Debre Mewi · Shop Management";
@@ -451,16 +441,36 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
-    setLoading(true);
-    request("/state", role)
-      .then(setData)
-      .catch((e) => setToast(e.message))
-      .finally(() => setLoading(false));
-  }, [role]);
+    restoreAuthSession()
+      .then((session) => {
+        if (session) {
+          requestStaff = {
+            name: session.user.name,
+            username: session.user.username,
+          };
+          setStaff(session.user);
+          setRole(session.user.role);
+          setData(session.state);
+          setScreen(
+            session.user.role === "cashier"
+              ? "cashier"
+              : session.user.role === "manager"
+                ? "inventory"
+                : "dashboard",
+          );
+        }
+      })
+      .catch((e) => setToast((e as Error).message))
+      .finally(() => setCheckingAuth(false));
+  }, []);
 
   useEffect(() => {
-    if (role === "cashier" && !["cashier", "sessions"].includes(screen)) setScreen("cashier");
-    if (role === "manager" && ["dashboard", "merchants", "staff"].includes(screen)) {
+    if (role === "cashier" && !["cashier", "sessions"].includes(screen))
+      setScreen("cashier");
+    if (
+      role === "manager" &&
+      ["dashboard", "merchants", "staff"].includes(screen)
+    ) {
       setScreen("inventory");
     }
   }, [role, screen]);
@@ -471,7 +481,65 @@ export default function App() {
     return () => clearTimeout(timeout);
   }, [toast]);
 
-  const t = (text: string) => (language === "am" ? amharic[text] || text : text);
+  async function handleSignOut() {
+    await signOutAuth();
+    requestStaff = { name: "Staff", username: "staff" };
+    setStaff(null);
+    setData(fallback);
+    setShowLogin(false);
+    setToast("Signed out");
+  }
+
+  const t = (text: string) =>
+    language === "am" ? amharic[text] || text : text;
+
+  if (checkingAuth) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#f8fafc] p-8">
+        <div className="w-full max-w-md text-center">
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[#22c55e] text-[#1e293b]">
+            <Icon name="trend" />
+          </div>
+          <p className="text-sm font-medium text-[#64748b]">
+            Checking session…
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!staff) {
+    return (
+      <LanguageContext.Provider value={{ language, t }}>
+        <LoginPage
+          language={language}
+          onToggleLanguage={() => setLanguage(language === "en" ? "am" : "en")}
+          toast={toast}
+          notify={setToast}
+          onLogin={(result) => {
+            const session = {
+              name: result.user.name,
+              username: result.user.username,
+              role: result.user.role,
+            };
+            requestStaff = { name: session.name, username: session.username };
+            setStaff(session);
+            setRole(session.role);
+            setData(result.state);
+            setScreen(
+              session.role === "cashier"
+                ? "cashier"
+                : session.role === "manager"
+                  ? "inventory"
+                  : "dashboard",
+            );
+            setToast(`Welcome back, ${session.name}`);
+          }}
+        />
+      </LanguageContext.Provider>
+    );
+  }
+
   const nav: { id: Screen; label: string }[] = [
     { id: "dashboard", label: t("Overview") },
     { id: "receiving", label: t("Receiving") },
@@ -494,9 +562,14 @@ export default function App() {
   const canOpen = (item: { id: Screen }) =>
     role === "owner" ||
     (role === "manager" &&
-      ["receiving", "inventory", "cashier", "expenses", "sessions", "hardware"].includes(
-        item.id,
-      )) ||
+      [
+        "receiving",
+        "inventory",
+        "cashier",
+        "expenses",
+        "sessions",
+        "hardware",
+      ].includes(item.id)) ||
     item.id === "cashier" ||
     item.id === "sessions";
   const notifications = [
@@ -549,7 +622,9 @@ export default function App() {
               <Icon name="trend" />
             </div>
             <div>
-              <div className="font-display text-[20px] leading-none">Debre Mewi</div>
+              <div className="font-display text-[20px] leading-none">
+                Debre Mewi
+              </div>
               <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
                 {t("Shop management")}
               </div>
@@ -570,7 +645,7 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <div className="mt-auto">
+          <div className="mt-auto space-y-1">
             <button
               onClick={() => setShowLogin(true)}
               className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
@@ -579,10 +654,21 @@ export default function App() {
                 {roleProfile.initials}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{roleProfile.name}</div>
-                <div className="text-[11px] capitalize text-white/45">{role}</div>
+                <div className="truncate text-sm font-medium">
+                  {roleProfile.name}
+                </div>
+                <div className="text-[11px] capitalize text-white/45">
+                  {role}
+                </div>
               </div>
               <span className="text-[10px] text-white/45">{t("Switch")}</span>
+            </button>
+            <button
+              onClick={handleSignOut}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
+            >
+              <Icon name="logout" size={15} />
+              <span>{t("Sign out")}</span>
             </button>
           </div>
         </aside>
@@ -605,16 +691,23 @@ export default function App() {
               </h1>
             </div>
             <div className="hidden items-center gap-2 rounded-full border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#677069] sm:flex">
-              <span className="h-2 w-2 rounded-full bg-[#6caf68]" /> {t("Store open")} · Register 01
+              <span className="h-2 w-2 rounded-full bg-[#6caf68]" />{" "}
+              {t("Store open")} · Register 01
             </div>
             <button
               onClick={() => setLanguage(language === "en" ? "am" : "en")}
               className="ml-2 flex h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] transition hover:border-[#86efac]"
-              aria-label={language === "en" ? "Switch to Amharic" : "Switch to English"}
+              aria-label={
+                language === "en" ? "Switch to Amharic" : "Switch to English"
+              }
             >
-              <span className={language === "en" ? "text-[#16a34a]" : ""}>EN</span>
+              <span className={language === "en" ? "text-[#16a34a]" : ""}>
+                EN
+              </span>
               <span className="text-[#cbd5e1]">/</span>
-              <span className={language === "am" ? "text-[#16a34a]" : ""}>አማ</span>
+              <span className={language === "am" ? "text-[#16a34a]" : ""}>
+                አማ
+              </span>
             </button>
             <div className="relative ml-3">
               <button
@@ -633,7 +726,9 @@ export default function App() {
                 <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-2xl">
                   <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
                     <div>
-                      <h3 className="text-sm font-bold">{t("Notifications")}</h3>
+                      <h3 className="text-sm font-bold">
+                        {t("Notifications")}
+                      </h3>
                       <p className="mt-0.5 text-[11px] text-[#64748b]">
                         {notifications.length
                           ? `${notifications.length} items need attention`
@@ -657,9 +752,12 @@ export default function App() {
                           onClick={() => {
                             setNotificationsRead(true);
                             setNotificationsOpen(false);
-                            if (notification.id.startsWith("stock-")) setScreen("inventory");
-                            if (notification.id.startsWith("merchant-")) setScreen("merchants");
-                            if (notification.id.startsWith("expense-")) setScreen("expenses");
+                            if (notification.id.startsWith("stock-"))
+                              setScreen("inventory");
+                            if (notification.id.startsWith("merchant-"))
+                              setScreen("merchants");
+                            if (notification.id.startsWith("expense-"))
+                              setScreen("expenses");
                           }}
                           className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f8fafc]"
                         >
@@ -692,9 +790,12 @@ export default function App() {
                         <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#f0fdf4] text-[#16a34a]">
                           <Icon name="check" />
                         </div>
-                        <p className="text-sm font-semibold">No new notifications</p>
+                        <p className="text-sm font-semibold">
+                          No new notifications
+                        </p>
                         <p className="mt-1 text-xs text-[#64748b]">
-                          New stock, account, and payment alerts will appear here.
+                          New stock, account, and payment alerts will appear
+                          here.
                         </p>
                       </div>
                     )}
@@ -712,39 +813,72 @@ export default function App() {
           </header>
 
           <div className="p-5 pb-24 md:p-8">
-            {loading ? (
-              <Loading />
-            ) : (
-              <>
-                {screen === "dashboard" && <Dashboard data={data} setScreen={setScreen} />}
-                {screen === "receiving" && (
-                  <Receiving data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "inventory" && (
-                  <Inventory data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "cashier" && (
-                  <Cashier data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "expenses" && (
-                  <Expenses data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "merchants" && (
-                  <Merchants data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "staff" && (
-                  <StaffAccounts data={data} role={role} onData={setData} notify={setToast} />
-                )}
-                {screen === "sessions" && (
-                  <SessionControl
-                    data={data}
-                    staff={staff}
-                    role={role}
-                    onSwitch={() => setShowLogin(true)}
-                  />
-                )}
-                {screen === "hardware" && <HardwareSetup role={role} notify={setToast} />}
-              </>
+            {screen === "dashboard" && (
+              <Dashboard
+                data={data}
+                staffName={staff.name}
+                setScreen={setScreen}
+              />
+            )}
+            {screen === "receiving" && (
+              <Receiving
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "inventory" && (
+              <Inventory
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "cashier" && (
+              <Cashier
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "expenses" && (
+              <Expenses
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "merchants" && (
+              <Merchants
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "staff" && (
+              <StaffAccounts
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "sessions" && (
+              <SessionControl
+                data={data}
+                staff={staff}
+                role={role}
+                onSwitch={() => setShowLogin(true)}
+                onSignOut={handleSignOut}
+              />
+            )}
+            {screen === "hardware" && (
+              <HardwareSetup role={role} notify={setToast} />
             )}
           </div>
         </main>
@@ -756,7 +890,9 @@ export default function App() {
               className={`flex h-12 min-w-[72px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2 ${screen === item.id ? "bg-[#22c55e] text-[#1e293b]" : "text-white/60"}`}
             >
               <Icon name={item.id} size={17} />
-              <span className="max-w-[68px] truncate text-[9px]">{item.label}</span>
+              <span className="max-w-[68px] truncate text-[9px]">
+                {item.label}
+              </span>
             </button>
           ))}
         </div>
@@ -773,13 +909,24 @@ export default function App() {
             onClose={() => setShowLogin(false)}
             notify={setToast}
             onLogin={(result) => {
-              requestStaff = { name: result.user.name, username: result.user.username };
-              setStaff(result.user);
-              setRole(result.user.role);
+              const session = {
+                name: result.user.name,
+                username: result.user.username,
+                role: result.user.role,
+              };
+              requestStaff = { name: session.name, username: session.username };
+              setStaff(session);
+              setRole(session.role);
               setData(result.state);
               setShowLogin(false);
-              setScreen(result.user.role === "cashier" ? "cashier" : "inventory");
-              setToast(`Signed in as ${result.user.name}`);
+              setScreen(
+                session.role === "cashier"
+                  ? "cashier"
+                  : session.role === "manager"
+                    ? "inventory"
+                    : "dashboard",
+              );
+              setToast(`Signed in as ${session.name}`);
             }}
           />
         )}
@@ -788,12 +935,133 @@ export default function App() {
   );
 }
 
-function Loading() {
+function LoginPage({
+  language,
+  onToggleLanguage,
+  toast,
+  notify,
+  onLogin,
+}: {
+  language: Language;
+  onToggleLanguage: () => void;
+  toast: string;
+  notify: (message: string) => void;
+  onLogin: (result: { state: State; user: StaffMember }) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setSigningIn(true);
+    try {
+      const result = await request("/login", "cashier", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      onLogin(result);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
   return (
-    <div className="grid gap-4 md:grid-cols-3">
-      {[1, 2, 3, 4, 5, 6].map((i) => (
-        <div key={i} className="h-44 animate-pulse rounded-2xl bg-[#e8ebe4]" />
-      ))}
+    <div className="grid min-h-screen bg-[#f8fafc] lg:grid-cols-2">
+      <div className="hidden flex-col justify-between bg-[#1e293b] p-12 text-white lg:flex">
+        <div className="flex items-center gap-3">
+          <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
+            <Icon name="trend" />
+          </div>
+          <div>
+            <div className="font-display text-2xl leading-none">Debre Mewi</div>
+            <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
+              Shop management
+            </div>
+          </div>
+        </div>
+        <div className="max-w-md">
+          <p className="text-xs font-semibold uppercase tracking-[.2em] text-[#22c55e]">
+            Retail POS & Inventory
+          </p>
+          <h1 className="mt-3 font-display text-4xl leading-tight">
+            Sign in to open the register or manage stock.
+          </h1>
+          <p className="mt-4 text-sm leading-relaxed text-white/60">
+            Authenticated with Supabase Auth. Owner, manager, and cashier
+            permissions are enforced automatically.
+          </p>
+        </div>
+        <div className="text-xs text-white/40">
+          Register 01 · Secured by Supabase Auth
+        </div>
+      </div>
+
+      <div className="relative flex items-center justify-center p-6">
+        <button
+          type="button"
+          onClick={onToggleLanguage}
+          className="absolute right-6 top-6 flex h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] hover:border-[#86efac]"
+        >
+          <span className={language === "en" ? "text-[#16a34a]" : ""}>EN</span>
+          <span className="text-[#cbd5e1]">/</span>
+          <span className={language === "am" ? "text-[#16a34a]" : ""}>አማ</span>
+        </button>
+
+        <form
+          onSubmit={handleSubmit}
+          className="w-full max-w-sm rounded-3xl border border-[#e2e8f0] bg-white p-8 shadow-xl"
+        >
+          <div className="mb-7">
+            <p className="eyebrow">Staff sign in</p>
+            <h2 className="font-display text-3xl text-[#0f172a]">
+              Welcome back
+            </h2>
+            <p className="mt-1 text-xs text-[#64748b]">
+              Sign in with your staff email and password.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            <label className="field-label">
+              Email address
+              <input
+                autoFocus
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                required
+              />
+            </label>
+            <label className="field-label">
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+              />
+            </label>
+          </div>
+
+          <button
+            disabled={signingIn}
+            className="primary-button mt-6 w-full justify-center"
+          >
+            {signingIn ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
+
+        {toast && (
+          <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-2xl">
+            {toast}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -807,8 +1075,8 @@ function StaffLogin({
   onLogin: (result: { state: State; user: StaffMember }) => void;
   notify: (message: string) => void;
 }) {
-  const [username, setUsername] = useState("");
-  const [pin, setPin] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
 
   async function login(event: FormEvent) {
@@ -817,7 +1085,7 @@ function StaffLogin({
     try {
       const result = await request("/login", "cashier", {
         method: "POST",
-        body: JSON.stringify({ username, pin }),
+        body: JSON.stringify({ email, password }),
       });
       onLogin(result);
     } catch (error) {
@@ -829,12 +1097,17 @@ function StaffLogin({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/70 p-4 backdrop-blur-sm">
-      <form onSubmit={login} className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+      <form
+        onSubmit={login}
+        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+      >
         <div className="mb-6 flex items-start justify-between">
           <div>
             <p className="eyebrow">Staff session</p>
             <h3 className="font-display text-2xl">Switch account</h3>
-            <p className="mt-1 text-xs text-[#64748b]">Sign in with your staff username and PIN.</p>
+            <p className="mt-1 text-xs text-[#64748b]">
+              Sign in with your staff email and password.
+            </p>
           </div>
           <button
             type="button"
@@ -847,33 +1120,35 @@ function StaffLogin({
         </div>
         <div className="space-y-4">
           <label className="field-label">
-            Username
+            Email address
             <input
               autoFocus
-              value={username}
-              onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/\s/g, ""))}
-              placeholder="your username"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
               required
             />
           </label>
           <label className="field-label">
-            4-digit PIN
+            Password
             <input
               type="password"
-              inputMode="numeric"
-              maxLength={4}
-              pattern="[0-9]{4}"
-              value={pin}
-              onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
-              placeholder="••••"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="••••••••"
               required
             />
           </label>
         </div>
         <div className="mt-5 rounded-xl bg-[#f8fafc] p-3 text-[11px] leading-relaxed text-[#64748b]">
-          Every sign-in is recorded in the owner activity history with the staff member and time.
+          Every sign-in is recorded in the owner activity history with the staff
+          member and time.
         </div>
-        <button disabled={signingIn} className="primary-button mt-5 w-full justify-center">
+        <button
+          disabled={signingIn}
+          className="primary-button mt-5 w-full justify-center"
+        >
           {signingIn ? "Starting session…" : "Sign in"}
         </button>
       </form>
@@ -881,8 +1156,17 @@ function StaffLogin({
   );
 }
 
-function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) => void }) {
+function Dashboard({
+  data,
+  staffName,
+  setScreen,
+}: {
+  data: State;
+  staffName: string;
+  setScreen: (s: Screen) => void;
+}) {
   const { t, language } = useI18n();
+  const firstName = staffName.split(" ")[0] || "Owner";
   const now = new Date();
   const localDateKey = (date: Date) =>
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -890,7 +1174,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
     ).padStart(2, "0")}`;
   const [period, setPeriod] = useState<"day" | "month" | "year">("day");
   const [selectedDay, setSelectedDay] = useState(localDateKey(now));
-  const [selectedMonth, setSelectedMonth] = useState(localDateKey(now).slice(0, 7));
+  const [selectedMonth, setSelectedMonth] = useState(
+    localDateKey(now).slice(0, 7),
+  );
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dayYear, dayMonth, dayDate] = selectedDay.split("-").map(Number);
@@ -905,7 +1191,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
       );
     }
     if (period === "month") {
-      return date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear;
+      return (
+        date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear
+      );
     }
     return date.getFullYear() === selectedYear;
   });
@@ -920,7 +1208,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
       );
     }
     if (period === "month") {
-      return date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear;
+      return (
+        date.getMonth() === monthIndex - 1 && date.getFullYear() === monthYear
+      );
     }
     return date.getFullYear() === selectedYear;
   });
@@ -947,7 +1237,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
     const totals: Record<string, number> = {};
     filteredSales.forEach((s) =>
       s.items.forEach((i) => {
-        const cat = data.products.find((p) => p.id === i.productId)?.category || "Other";
+        const cat =
+          data.products.find((p) => p.id === i.productId)?.category || "Other";
         totals[cat] = (totals[cat] || 0) + i.quantity;
       }),
     );
@@ -975,7 +1266,10 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
   );
   const chartPoints = (values: number[]) =>
     values
-      .map((value, index) => `${(index / 11) * 600},${170 - (value / seriesMax) * 145}`)
+      .map(
+        (value, index) =>
+          `${(index / 11) * 600},${170 - (value / seriesMax) * 145}`,
+      )
       .join(" ");
   const profitShare = revenue
     ? Math.max(0, Math.min(100, Math.round((profit / revenue) * 100)))
@@ -1010,8 +1304,12 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
               day: "numeric",
             }).format(now)}
           </p>
-          <h2 className="font-display text-3xl md:text-4xl">{t("Good morning, Elena.")}</h2>
-          <p className="mt-2 text-sm text-[#687168]">Shop performance for {periodName}.</p>
+          <h2 className="font-display text-3xl md:text-4xl">
+            Good morning, {firstName}.
+          </h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Shop performance for {periodName}.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <div className="relative">
@@ -1024,7 +1322,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
             {calendarOpen && (
               <div className="absolute right-0 top-12 z-40 w-[min(340px,calc(100vw-32px))] rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-2xl">
                 <div className="mb-4">
-                  <h3 className="text-sm font-bold">{t("Choose reporting period")}</h3>
+                  <h3 className="text-sm font-bold">
+                    {t("Choose reporting period")}
+                  </h3>
                   <p className="mt-1 text-[11px] text-[#64748b]">
                     View revenue, cost, and profit for any date.
                   </p>
@@ -1035,10 +1335,18 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
                       key={option}
                       onClick={() => setPeriod(option)}
                       className={`rounded-lg py-2 text-xs font-semibold capitalize transition ${
-                        period === option ? "bg-white text-[#0f172a] shadow-sm" : "text-[#64748b]"
+                        period === option
+                          ? "bg-white text-[#0f172a] shadow-sm"
+                          : "text-[#64748b]"
                       }`}
                     >
-                      {t(option === "day" ? "Day" : option === "month" ? "Month" : "Year")}
+                      {t(
+                        option === "day"
+                          ? "Day"
+                          : option === "month"
+                            ? "Month"
+                            : "Year",
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1049,7 +1357,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
                       type="date"
                       value={selectedDay}
                       onChange={(event) => {
-                        if (event.target.value) setSelectedDay(event.target.value);
+                        if (event.target.value)
+                          setSelectedDay(event.target.value);
                       }}
                     />
                   </label>
@@ -1061,7 +1370,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
                       type="month"
                       value={selectedMonth}
                       onChange={(event) => {
-                        if (event.target.value) setSelectedMonth(event.target.value);
+                        if (event.target.value)
+                          setSelectedMonth(event.target.value);
                       }}
                     />
                   </label>
@@ -1071,15 +1381,18 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
                     Specific year
                     <select
                       value={selectedYear}
-                      onChange={(event) => setSelectedYear(Number(event.target.value))}
+                      onChange={(event) =>
+                        setSelectedYear(Number(event.target.value))
+                      }
                     >
-                      {Array.from({ length: 8 }, (_, index) => now.getFullYear() - index).map(
-                        (year) => (
-                          <option key={year} value={year}>
-                            {year}
-                          </option>
-                        ),
-                      )}
+                      {Array.from(
+                        { length: 8 },
+                        (_, index) => now.getFullYear() - index,
+                      ).map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 )}
@@ -1104,7 +1417,10 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
               </div>
             )}
           </div>
-          <button onClick={() => setScreen("cashier")} className="primary-button">
+          <button
+            onClick={() => setScreen("cashier")}
+            className="primary-button"
+          >
             <Icon name="cashier" /> {t("Open register")}
           </button>
         </div>
@@ -1170,10 +1486,16 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
             <span
               className={`badge ${stockHealth >= 80 ? "success" : stockHealth >= 50 ? "purple" : "danger"}`}
             >
-              {stockHealth >= 80 ? "Healthy" : stockHealth >= 50 ? "Watch" : "Action needed"}
+              {stockHealth >= 80
+                ? "Healthy"
+                : stockHealth >= 50
+                  ? "Watch"
+                  : "Action needed"}
             </span>
           </div>
-          <p className="text-xs font-medium text-[#7a827b]">{t("Stock health")}</p>
+          <p className="text-xs font-medium text-[#7a827b]">
+            {t("Stock health")}
+          </p>
           <div className="mt-1 font-display text-[30px]">{stockHealth}%</div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e2e8f0]">
             <div
@@ -1188,7 +1510,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
             />
           </div>
           <p className="mt-2 text-[11px] text-[#64748b]">
-            {healthyProducts} of {data.products.length} product variants are above reorder level
+            {healthyProducts} of {data.products.length} product variants are
+            above reorder level
           </p>
         </div>
       </div>
@@ -1207,7 +1530,10 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
             <div className="absolute inset-x-0 top-1/4 border-t border-dashed border-[#e5e8e1]" />
             <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#e5e8e1]" />
             {bars.map((h, i) => (
-              <div key={i} className="group relative z-10 flex h-full flex-1 items-end">
+              <div
+                key={i}
+                className="group relative z-10 flex h-full flex-1 items-end"
+              >
                 <div
                   style={{ height: `${h}%` }}
                   className={`w-full rounded-t-md transition-all group-hover:opacity-80 ${i === 10 ? "bg-[#22c55e]" : "bg-[#15803d]"}`}
@@ -1225,14 +1551,23 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
           <div className="mb-5 flex items-start justify-between">
             <div>
               <h3 className="section-title">{t("Revenue composition")}</h3>
-              <p className="mt-1 text-xs text-[#7c847e]">Profit versus merchandise cost</p>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Profit versus merchandise cost
+              </p>
             </div>
             <span className="badge success">{periodName}</span>
           </div>
           <div className="flex flex-col items-center justify-center py-1">
             <div className="relative h-40 w-40">
               <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-                <circle cx="64" cy="64" r="52" fill="none" stroke="#e2e8f0" strokeWidth="14" />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r="52"
+                  fill="none"
+                  stroke="#e2e8f0"
+                  strokeWidth="14"
+                />
                 <circle
                   cx="64"
                   cy="64"
@@ -1256,7 +1591,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
             <div className="mt-4 grid w-full grid-cols-2 gap-3">
               <div className="rounded-xl bg-[#f0fdf4] p-3">
                 <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[#64748b]">
-                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Gross profit
+                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Gross
+                  profit
                 </div>
                 <div className="font-semibold">
                   <Money value={profit} />
@@ -1264,7 +1600,8 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
               </div>
               <div className="rounded-xl bg-[#f8fafc] p-3">
                 <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[#64748b]">
-                  <span className="h-2 w-2 rounded-full bg-[#cbd5e1]" /> Item cost
+                  <span className="h-2 w-2 rounded-full bg-[#cbd5e1]" /> Item
+                  cost
                 </div>
                 <div className="font-semibold">
                   <Money value={cost} />
@@ -1352,7 +1689,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
           <div className="mb-5 flex items-start justify-between">
             <div>
               <h3 className="section-title">{t("Top categories")}</h3>
-              <p className="mt-1 text-xs text-[#7c847e]">Horizontal bar comparison</p>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Horizontal bar comparison
+              </p>
             </div>
             <Icon name="inventory" size={18} />
           </div>
@@ -1382,7 +1721,9 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
                   <Icon name="inventory" />
                 </div>
                 <p className="text-sm font-semibold">No category sales</p>
-                <p className="mt-1 text-xs text-[#94a3b8]">Choose another reporting period.</p>
+                <p className="mt-1 text-xs text-[#94a3b8]">
+                  Choose another reporting period.
+                </p>
               </div>
             </div>
           )}
@@ -1391,9 +1732,14 @@ function Dashboard({ data, setScreen }: { data: State; setScreen: (s: Screen) =>
           <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
             <div>
               <h3 className="section-title">{t("Recent sales")}</h3>
-              <p className="mt-1 text-xs text-[#7c847e]">Live from the register</p>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Live from the register
+              </p>
             </div>
-            <button onClick={() => setScreen("merchants")} className="text-button">
+            <button
+              onClick={() => setScreen("merchants")}
+              className="text-button"
+            >
               View history <Icon name="arrow" size={14} />
             </button>
           </div>
@@ -1447,13 +1793,17 @@ function Metric({
   warning?: boolean;
 }) {
   return (
-    <div className={`card relative overflow-hidden p-5 ${accent ? "bg-[#166534] text-white" : ""}`}>
+    <div
+      className={`card relative overflow-hidden p-5 ${accent ? "bg-[#166534] text-white" : ""}`}
+    >
       <div
         className={`mb-7 grid h-10 w-10 place-items-center rounded-xl ${accent ? "bg-[#22c55e] text-[#166534]" : warning ? "bg-[#fce6dd] text-[#c05c39]" : "bg-[#f1f5f9] text-[#166534]"}`}
       >
         <Icon name={icon} />
       </div>
-      <p className={`text-xs font-medium ${accent ? "text-white/55" : "text-[#7a827b]"}`}>
+      <p
+        className={`text-xs font-medium ${accent ? "text-white/55" : "text-[#7a827b]"}`}
+      >
         {label}
       </p>
       <div className="mt-1 font-display text-[30px]">{value}</div>
@@ -1496,7 +1846,8 @@ function Receiving({
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [label, setLabel] = useState<typeof form | null>(null);
-  const update = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const update = (key: string, value: string) =>
+    setForm((f) => ({ ...f, [key]: value }));
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!form.name || !form.cost || !form.price)
@@ -1509,7 +1860,11 @@ function Receiving({
       });
       onData(next);
       setLabel(form);
-      setForm({ ...initial, merchantId: form.merchantId, barcode: `${Date.now()}`.slice(-8) });
+      setForm({
+        ...initial,
+        merchantId: form.merchantId,
+        barcode: `${Date.now()}`.slice(-8),
+      });
       notify("Stock received and inventory updated");
     } catch (e) {
       notify((e as Error).message);
@@ -1530,7 +1885,9 @@ function Receiving({
         },
         Number(label.quantity),
       );
-      notify(`${label.quantity} label${Number(label.quantity) === 1 ? "" : "s"} sent to Zebra`);
+      notify(
+        `${label.quantity} label${Number(label.quantity) === 1 ? "" : "s"} sent to Zebra`,
+      );
     } catch (error) {
       notify(`${(error as Error).message}. Using browser print instead.`);
       window.print();
@@ -1556,7 +1913,10 @@ function Receiving({
           </div>
           <label className="field-label">
             Merchant
-            <select value={form.merchantId} onChange={(e) => update("merchantId", e.target.value)}>
+            <select
+              value={form.merchantId}
+              onChange={(e) => update("merchantId", e.target.value)}
+            >
               {data.merchants.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
@@ -1582,15 +1942,28 @@ function Receiving({
             </label>
             <label className="field-label">
               Category
-              <select value={form.category} onChange={(e) => update("category", e.target.value)}>
-                {["Dresses", "Shoes", "Pants", "Home", "Frames", "Accessories"].map((c) => (
+              <select
+                value={form.category}
+                onChange={(e) => update("category", e.target.value)}
+              >
+                {[
+                  "Dresses",
+                  "Shoes",
+                  "Pants",
+                  "Home",
+                  "Frames",
+                  "Accessories",
+                ].map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>
             </label>
             <label className="field-label">
               Tracking
-              <select value={form.type} onChange={(e) => update("type", e.target.value)}>
+              <select
+                value={form.type}
+                onChange={(e) => update("type", e.target.value)}
+              >
                 <option value="variant">Size & color variant</option>
                 <option value="quantity">Simple quantity</option>
               </select>
@@ -1626,7 +1999,10 @@ function Receiving({
             </label>
             <label className="field-label">
               Barcode
-              <input value={form.barcode} onChange={(e) => update("barcode", e.target.value)} />
+              <input
+                value={form.barcode}
+                onChange={(e) => update("barcode", e.target.value)}
+              />
             </label>
           </div>
           <div className="form-section mt-8">
@@ -1680,13 +2056,21 @@ function Receiving({
               <Summary
                 label="Stock cost"
                 value={
-                  form.cost ? <Money value={Number(form.cost) * Number(form.quantity)} /> : "—"
+                  form.cost ? (
+                    <Money value={Number(form.cost) * Number(form.quantity)} />
+                  ) : (
+                    "—"
+                  )
                 }
               />
               <Summary
                 label="Retail value"
                 value={
-                  form.price ? <Money value={Number(form.price) * Number(form.quantity)} /> : "—"
+                  form.price ? (
+                    <Money value={Number(form.price) * Number(form.quantity)} />
+                  ) : (
+                    "—"
+                  )
                 }
               />
               <div className="border-t border-[#e2e8f0] pt-3">
@@ -1716,9 +2100,13 @@ function Receiving({
             </div>
             {label && (
               <div className="label-preview">
-                <div className="text-[10px] uppercase tracking-widest">Debre Mewi</div>
+                <div className="text-[10px] uppercase tracking-widest">
+                  Debre Mewi
+                </div>
                 <strong>{label.name}</strong>
-                <span>{[label.size, label.color].filter(Boolean).join(" · ")}</span>
+                <span>
+                  {[label.size, label.color].filter(Boolean).join(" · ")}
+                </span>
                 <div className="barcode">|||| || | |||| | | |||</div>
                 <div className="flex w-full justify-between">
                   <span>{label.barcode}</span>
@@ -1754,7 +2142,9 @@ function Summary({
   return (
     <div className="flex justify-between">
       <span className="text-[#747d75]">{label}</span>
-      <span className={strong ? "font-bold text-[#15803d]" : "font-medium"}>{value}</span>
+      <span className={strong ? "font-bold text-[#15803d]" : "font-medium"}>
+        {value}
+      </span>
     </div>
   );
 }
@@ -1776,11 +2166,16 @@ function Inventory({
   const [editing, setEditing] = useState<Product | null>(null);
   const [newPrice, setNewPrice] = useState("");
   const [saving, setSaving] = useState(false);
-  const categories = ["All", ...Array.from(new Set(data.products.map((p) => p.category)))];
+  const categories = [
+    "All",
+    ...Array.from(new Set(data.products.map((p) => p.category))),
+  ];
   const products = data.products.filter(
     (p) =>
       (filter === "All" || p.category === filter) &&
-      `${p.name} ${p.barcode} ${p.color || ""}`.toLowerCase().includes(search.toLowerCase()),
+      `${p.name} ${p.barcode} ${p.color || ""}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
   );
   async function updatePrice(event: FormEvent) {
     event.preventDefault();
@@ -1807,8 +2202,8 @@ function Inventory({
           <p className="eyebrow">Stock room</p>
           <h2 className="font-display text-3xl">{t("Everything you carry")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            {data.products.reduce((n, p) => n + p.quantity, 0)} units across {data.products.length}{" "}
-            variants
+            {data.products.reduce((n, p) => n + p.quantity, 0)} units across{" "}
+            {data.products.length} variants
           </p>
         </div>
         <button className="secondary-button">
@@ -1936,7 +2331,8 @@ function Inventory({
               </label>
             </div>
             <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
-              Your name, the previous price, and the new price will be saved to activity history.
+              Your name, the previous price, and the new price will be saved to
+              activity history.
             </p>
             <div className="flex gap-2">
               <button
@@ -1946,7 +2342,10 @@ function Inventory({
               >
                 Cancel
               </button>
-              <button disabled={saving} className="primary-button flex-1 justify-center">
+              <button
+                disabled={saving}
+                className="primary-button flex-1 justify-center"
+              >
                 {saving ? "Saving…" : "Update price"}
               </button>
             </div>
@@ -1970,7 +2369,9 @@ function Cashier({
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [cart, setCart] = useState<{ product: Product; quantity: number }[]>([]);
+  const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(
+    [],
+  );
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<"Cash" | "Card">("Card");
   const [paying, setPaying] = useState(false);
@@ -1979,7 +2380,10 @@ function Cashier({
     ? data.products
         .filter(
           (p) =>
-            p.quantity > 0 && `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
+            p.quantity > 0 &&
+            `${p.name} ${p.barcode}`
+              .toLowerCase()
+              .includes(query.toLowerCase()),
         )
         .slice(0, 5)
     : [];
@@ -2011,10 +2415,12 @@ function Cashier({
       const result = await request("/checkout", role, {
         method: "POST",
         body: JSON.stringify({
-          items: cart.map((x) => ({ productId: x.product.id, quantity: x.quantity })),
+          items: cart.map((x) => ({
+            productId: x.product.id,
+            quantity: x.quantity,
+          })),
           discount,
           method,
-          cashier: role === "owner" ? "Elena" : role === "manager" ? "Noah" : "Amara",
         }),
       });
       onData(result.state);
@@ -2084,7 +2490,9 @@ function Cashier({
         <div className="mb-5">
           <p className="eyebrow">Register 01</p>
           <h2 className="font-display text-3xl">{t("New sale")}</h2>
-          <p className="mt-2 text-sm text-[#687168]">Scan a barcode or search the product list.</p>
+          <p className="mt-2 text-sm text-[#687168]">
+            Scan a barcode or search the product list.
+          </p>
         </div>
         <form onSubmit={scan} className="relative mb-5">
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#166534]">
@@ -2131,11 +2539,17 @@ function Cashier({
             .filter((p) => p.quantity > 0)
             .slice(0, 8)
             .map((p) => (
-              <button key={p.id} onClick={() => add(p)} className="product-tile">
+              <button
+                key={p.id}
+                onClick={() => add(p)}
+                className="product-tile"
+              >
                 <div className="mb-5 grid h-9 w-9 place-items-center rounded-lg bg-[#f1f5f9] text-[#166534]">
                   <Icon name="box" size={17} />
                 </div>
-                <div className="line-clamp-2 min-h-10 text-sm font-semibold">{p.name}</div>
+                <div className="line-clamp-2 min-h-10 text-sm font-semibold">
+                  {p.name}
+                </div>
                 <div className="mt-1 text-xs text-[#818981]">
                   {p.size || p.category} {p.color && `· ${p.color}`}
                 </div>
@@ -2154,7 +2568,10 @@ function Cashier({
               {cart.reduce((n, x) => n + x.quantity, 0)} items
             </p>
           </div>
-          <button onClick={() => setCart([])} className="text-xs text-[#b45b43]">
+          <button
+            onClick={() => setCart([])}
+            className="text-xs text-[#b45b43]"
+          >
             Clear all
           </button>
         </div>
@@ -2166,7 +2583,9 @@ function Cashier({
                   <Icon name="scan" size={25} />
                 </div>
                 <p className="font-medium">{t("Ready to scan")}</p>
-                <p className="mt-1 text-xs text-[#8a918b]">Items will appear here</p>
+                <p className="mt-1 text-xs text-[#8a918b]">
+                  Items will appear here
+                </p>
               </div>
             </div>
           ) : (
@@ -2196,13 +2615,21 @@ function Cashier({
                   >
                     −
                   </button>
-                  <span className="min-w-6 text-center text-xs">{x.quantity}</span>
+                  <span className="min-w-6 text-center text-xs">
+                    {x.quantity}
+                  </span>
                   <button
                     onClick={() =>
                       setCart((c) =>
                         c.map((i) =>
                           i.product.id === x.product.id
-                            ? { ...i, quantity: Math.min(i.product.quantity, i.quantity + 1) }
+                            ? {
+                                ...i,
+                                quantity: Math.min(
+                                  i.product.quantity,
+                                  i.quantity + 1,
+                                ),
+                              }
                             : i,
                         ),
                       )
@@ -2216,7 +2643,11 @@ function Cashier({
                   <Money value={x.product.price * x.quantity} />
                 </div>
                 <button
-                  onClick={() => setCart((c) => c.filter((i) => i.product.id !== x.product.id))}
+                  onClick={() =>
+                    setCart((c) =>
+                      c.filter((i) => i.product.id !== x.product.id),
+                    )
+                  }
                   className="text-[#a2a8a2] hover:text-[#b45b43]"
                 >
                   <Icon name="trash" size={16} />
@@ -2291,11 +2722,18 @@ function Cashier({
             <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#dcfce7] text-[#166534]">
               <Icon name="check" size={24} />
             </div>
-            <h3 className="text-center font-display text-2xl">Payment complete</h3>
-            <p className="mt-1 text-center text-sm text-[#7a827b]">Receipt {receipt.id}</p>
+            <h3 className="text-center font-display text-2xl">
+              Payment complete
+            </h3>
+            <p className="mt-1 text-center text-sm text-[#7a827b]">
+              Receipt {receipt.id}
+            </p>
             <div className="my-5 border-y border-dashed border-[#d8ddd5] py-4">
               {receipt.items.map((i) => (
-                <div className="mb-2 flex justify-between text-sm" key={i.productId}>
+                <div
+                  className="mb-2 flex justify-between text-sm"
+                  key={i.productId}
+                >
                   <span>
                     {i.quantity} × {i.name}
                   </span>
@@ -2370,14 +2808,24 @@ function Expenses({
     receiptNumber: "",
     notes: "",
   });
-  const displayed = data.expenses.filter((expense) => expense.classification === tab);
+  const displayed = data.expenses.filter(
+    (expense) => expense.classification === tab,
+  );
   const operatingTotal = data.expenses
-    .filter((expense) => expense.classification === "operating" && expense.status === "approved")
+    .filter(
+      (expense) =>
+        expense.classification === "operating" && expense.status === "approved",
+    )
     .reduce((sum, expense) => sum + expense.amount, 0);
   const assetTotal = data.expenses
-    .filter((expense) => expense.classification === "asset" && expense.status === "approved")
+    .filter(
+      (expense) =>
+        expense.classification === "asset" && expense.status === "approved",
+    )
     .reduce((sum, expense) => sum + expense.amount, 0);
-  const pendingCount = data.expenses.filter((expense) => expense.status === "pending").length;
+  const pendingCount = data.expenses.filter(
+    (expense) => expense.status === "pending",
+  ).length;
 
   async function recordExpense(event: FormEvent) {
     event.preventDefault();
@@ -2415,7 +2863,9 @@ function Expenses({
 
   async function approveExpense(expense: Expense) {
     try {
-      const result = await request(`/expenses/${expense.id}/approve`, role, { method: "PUT" });
+      const result = await request(`/expenses/${expense.id}/approve`, role, {
+        method: "PUT",
+      });
       onData(result.state);
       notify(`${expense.description} approved`);
     } catch (error) {
@@ -2425,7 +2875,9 @@ function Expenses({
 
   async function deleteExpense(expense: Expense) {
     try {
-      const result = await request(`/expenses/${expense.id}`, role, { method: "DELETE" });
+      const result = await request(`/expenses/${expense.id}`, role, {
+        method: "DELETE",
+      });
       onData(result.state);
       notify(`${expense.description} removed`);
     } catch (error) {
@@ -2435,7 +2887,14 @@ function Expenses({
 
   const categories =
     form.classification === "asset"
-      ? ["Shop equipment", "Furniture", "Computers & technology", "Fixtures", "Vehicles", "Other"]
+      ? [
+          "Shop equipment",
+          "Furniture",
+          "Computers & technology",
+          "Fixtures",
+          "Vehicles",
+          "Other",
+        ]
       : [
           "Office supplies",
           "Utilities",
@@ -2454,7 +2913,8 @@ function Expenses({
           <p className="eyebrow">{t("Shop spending")}</p>
           <h2 className="font-display text-3xl">{t("Expenses & assets")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Track operating costs separately from long-term equipment and furniture.
+            Track operating costs separately from long-term equipment and
+            furniture.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
@@ -2478,7 +2938,11 @@ function Expenses({
         <Metric
           label="Awaiting approval"
           value={`${pendingCount}`}
-          note={role === "owner" ? "Review manager submissions" : "Submitted to owner"}
+          note={
+            role === "owner"
+              ? "Review manager submissions"
+              : "Submitted to owner"
+          }
           icon="bell"
           warning={pendingCount > 0}
         />
@@ -2503,7 +2967,9 @@ function Expenses({
         <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
           <div>
             <h3 className="section-title">
-              {tab === "operating" ? t("Operating expense ledger") : t("Shop asset register")}
+              {tab === "operating"
+                ? t("Operating expense ledger")
+                : t("Shop asset register")}
             </h3>
             <p className="mt-1 text-xs text-[#7c847e]">
               {tab === "operating"
@@ -2531,7 +2997,9 @@ function Expenses({
               {displayed.map((expense) => (
                 <tr key={expense.id}>
                   <td>
-                    <div className="font-semibold text-[#0f172a]">{expense.description}</div>
+                    <div className="font-semibold text-[#0f172a]">
+                      {expense.description}
+                    </div>
                     <div className="text-xs text-[#94a3b8]">
                       {expense.receiptNumber
                         ? `Receipt ${expense.receiptNumber}`
@@ -2539,16 +3007,20 @@ function Expenses({
                     </div>
                   </td>
                   <td>
-                    {new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(
-                      new Date(`${expense.date}T00:00:00`),
-                    )}
+                    {new Intl.DateTimeFormat("en-US", {
+                      dateStyle: "medium",
+                    }).format(new Date(`${expense.date}T00:00:00`))}
                   </td>
                   <td>
                     <span className="badge">{expense.category}</span>
                   </td>
                   <td>
-                    <div className="font-medium">{expense.merchant || "No merchant"}</div>
-                    <div className="text-xs text-[#94a3b8]">{expense.method}</div>
+                    <div className="font-medium">
+                      {expense.merchant || "No merchant"}
+                    </div>
+                    <div className="text-xs text-[#94a3b8]">
+                      {expense.method}
+                    </div>
                   </td>
                   <td>{expense.createdBy}</td>
                   <td>
@@ -2615,7 +3087,8 @@ function Expenses({
                 <p className="eyebrow">New purchase</p>
                 <h3 className="font-display text-2xl">Record shop spending</h3>
                 <p className="mt-1 text-xs text-[#7c847e]">
-                  Merchandise for resale should still be entered through Receiving.
+                  Merchandise for resale should still be entered through
+                  Receiving.
                 </p>
               </div>
               <button
@@ -2637,12 +3110,19 @@ function Expenses({
                     setForm({
                       ...form,
                       classification,
-                      category: classification === "asset" ? "Shop equipment" : "Office supplies",
+                      category:
+                        classification === "asset"
+                          ? "Shop equipment"
+                          : "Office supplies",
                     });
                   }}
                 >
-                  <option value="operating">Operating expense — supplies, rent, utilities</option>
-                  <option value="asset">Asset purchase — furniture, PC, equipment</option>
+                  <option value="operating">
+                    Operating expense — supplies, rent, utilities
+                  </option>
+                  <option value="asset">
+                    Asset purchase — furniture, PC, equipment
+                  </option>
                 </select>
               </label>
               <label className="field-label md:col-span-2">
@@ -2651,7 +3131,9 @@ function Expenses({
                   autoFocus
                   required
                   value={form.description}
-                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, description: event.target.value })
+                  }
                   placeholder="e.g. Receipt printer paper"
                 />
               </label>
@@ -2661,14 +3143,18 @@ function Expenses({
                   type="date"
                   required
                   value={form.date}
-                  onChange={(event) => setForm({ ...form, date: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, date: event.target.value })
+                  }
                 />
               </label>
               <label className="field-label">
                 Category
                 <select
                   value={form.category}
-                  onChange={(event) => setForm({ ...form, category: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, category: event.target.value })
+                  }
                 >
                   {categories.map((category) => (
                     <option key={category}>{category}</option>
@@ -2680,7 +3166,9 @@ function Expenses({
                 <input
                   list="expense-merchants"
                   value={form.merchant}
-                  onChange={(event) => setForm({ ...form, merchant: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, merchant: event.target.value })
+                  }
                   placeholder="Optional supplier"
                 />
                 <datalist id="expense-merchants">
@@ -2697,7 +3185,9 @@ function Expenses({
                   step=".01"
                   required
                   value={form.amount}
-                  onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, amount: event.target.value })
+                  }
                   placeholder="0.00"
                 />
               </label>
@@ -2705,7 +3195,9 @@ function Expenses({
                 Payment method
                 <select
                   value={form.method}
-                  onChange={(event) => setForm({ ...form, method: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, method: event.target.value })
+                  }
                 >
                   <option>Cash</option>
                   <option>Card</option>
@@ -2716,7 +3208,9 @@ function Expenses({
                 Receipt or invoice number
                 <input
                   value={form.receiptNumber}
-                  onChange={(event) => setForm({ ...form, receiptNumber: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, receiptNumber: event.target.value })
+                  }
                   placeholder="Optional"
                 />
               </label>
@@ -2725,7 +3219,9 @@ function Expenses({
                 <textarea
                   className="min-h-20 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
                   value={form.notes}
-                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, notes: event.target.value })
+                  }
                   placeholder="Condition, assigned location, or other details…"
                 />
               </label>
@@ -2859,16 +3355,26 @@ function Merchants({
               <p className="mt-1 text-xs text-[#7a827b]">
                 {m.contact} · {m.phone}
               </p>
-              {m.address && <p className="mt-2 line-clamp-1 text-xs text-[#8a918b]">{m.address}</p>}
+              {m.address && (
+                <p className="mt-2 line-clamp-1 text-xs text-[#8a918b]">
+                  {m.address}
+                </p>
+              )}
               <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#e4e7e1] pt-4">
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">Outstanding</p>
-                  <p className={`mt-1 font-semibold ${m.balance ? "text-[#b45b43]" : ""}`}>
+                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">
+                    Outstanding
+                  </p>
+                  <p
+                    className={`mt-1 font-semibold ${m.balance ? "text-[#b45b43]" : ""}`}
+                  >
                     <Money value={m.balance} />
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">Total paid</p>
+                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">
+                    Total paid
+                  </p>
                   <p className="mt-1 font-semibold">
                     <Money value={m.paid} />
                   </p>
@@ -2877,7 +3383,9 @@ function Merchants({
               {m.paymentTerms && (
                 <div className="mt-4 flex items-center justify-between rounded-xl bg-[#f8fafc] px-3 py-2 text-[11px]">
                   <span className="text-[#94a3b8]">Payment terms</span>
-                  <span className="font-semibold text-[#475569]">{m.paymentTerms}</span>
+                  <span className="font-semibold text-[#475569]">
+                    {m.paymentTerms}
+                  </span>
                 </div>
               )}
             </div>
@@ -2920,7 +3428,9 @@ function Merchants({
                             .slice(0, 2)
                             .join("")}
                         </span>
-                        <span className="text-xs font-medium">{h.actor || "System"}</span>
+                        <span className="text-xs font-medium">
+                          {h.actor || "System"}
+                        </span>
                       </div>
                     </td>
                     <td className="text-right font-semibold">
@@ -2963,7 +3473,9 @@ function Merchants({
                   autoFocus
                   required
                   value={form.name}
-                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, name: event.target.value })
+                  }
                   placeholder="e.g. Harbor Textile Company"
                 />
               </label>
@@ -2972,7 +3484,9 @@ function Merchants({
                 <input
                   required
                   value={form.contact}
-                  onChange={(event) => setForm({ ...form, contact: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, contact: event.target.value })
+                  }
                   placeholder="Full name"
                 />
               </label>
@@ -2982,7 +3496,9 @@ function Merchants({
                   required
                   type="tel"
                   value={form.phone}
-                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, phone: event.target.value })
+                  }
                   placeholder="+1 555 0123"
                 />
               </label>
@@ -2990,7 +3506,9 @@ function Merchants({
                 Business address
                 <input
                   value={form.address}
-                  onChange={(event) => setForm({ ...form, address: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, address: event.target.value })
+                  }
                   placeholder="Street, city, region"
                 />
               </label>
@@ -2998,7 +3516,9 @@ function Merchants({
                 Payment terms
                 <select
                   value={form.paymentTerms}
-                  onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, paymentTerms: event.target.value })
+                  }
                 >
                   <option>Due on receipt</option>
                   <option>Net 7 days</option>
@@ -3014,7 +3534,9 @@ function Merchants({
                   min="0"
                   step=".01"
                   value={form.balance}
-                  onChange={(event) => setForm({ ...form, balance: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, balance: event.target.value })
+                  }
                   placeholder="0.00"
                 />
               </label>
@@ -3023,13 +3545,19 @@ function Merchants({
                 <textarea
                   className="min-h-24 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
                   value={form.notes}
-                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, notes: event.target.value })
+                  }
                   placeholder="Products supplied, delivery schedule, or other details…"
                 />
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
-              <button type="button" onClick={() => setShowForm(false)} className="secondary-button">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="secondary-button"
+              >
                 Cancel
               </button>
               <button disabled={saving} className="primary-button">
@@ -3049,9 +3577,17 @@ function Merchants({
   );
 }
 
-function HardwareSetup({ role, notify }: { role: Role; notify: (message: string) => void }) {
+function HardwareSetup({
+  role,
+  notify,
+}: {
+  role: Role;
+  notify: (message: string) => void;
+}) {
   const { t } = useI18n();
-  const [settings, setSettings] = useState<HardwareSettings>(() => loadHardwareSettings());
+  const [settings, setSettings] = useState<HardwareSettings>(() =>
+    loadHardwareSettings(),
+  );
   const [printers, setPrinters] = useState<string[]>([]);
   const [connected, setConnected] = useState(hardwareConnected());
   const [working, setWorking] = useState("");
@@ -3069,7 +3605,9 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
           found.find((name) => /receipt|pos|ipr|ice|80/i.test(name)) ||
           "",
         labelPrinter:
-          current.labelPrinter || found.find((name) => /zebra|zd220|label/i.test(name)) || "",
+          current.labelPrinter ||
+          found.find((name) => /zebra|zd220|label/i.test(name)) ||
+          "",
       }));
       notify(`${found.length} printer${found.length === 1 ? "" : "s"} found`);
     } catch {
@@ -3154,15 +3692,20 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
           <p className="eyebrow">Windows POS</p>
           <h2 className="font-display text-3xl">{t("Hardware")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Connect the Zebra ZD220, 80 mm receipt printer, scanner, and cash drawer.
+            Connect the Zebra ZD220, 80 mm receipt printer, scanner, and cash
+            drawer.
           </p>
         </div>
         <div
           className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
-            connected ? "bg-[#dcfce7] text-[#166534]" : "bg-[#f1f5f9] text-[#64748b]"
+            connected
+              ? "bg-[#dcfce7] text-[#166534]"
+              : "bg-[#f1f5f9] text-[#64748b]"
           }`}
         >
-          <span className={`h-2 w-2 rounded-full ${connected ? "bg-[#22c55e]" : "bg-[#94a3b8]"}`} />
+          <span
+            className={`h-2 w-2 rounded-full ${connected ? "bg-[#22c55e]" : "bg-[#94a3b8]"}`}
+          />
           {connected ? "QZ Tray connected" : "QZ Tray disconnected"}
         </div>
       </div>
@@ -3176,21 +3719,23 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
               </div>
               <div>
                 <h3 className="section-title">Local print bridge</h3>
-                <p className="mt-0.5 text-xs text-[#7c847e]">Required on this Windows computer</p>
+                <p className="mt-0.5 text-xs text-[#7c847e]">
+                  Required on this Windows computer
+                </p>
               </div>
             </div>
             <ol className="space-y-3 text-xs leading-relaxed text-[#475569]">
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">1.</span> Install and start QZ Tray on
-                the POS computer.
+                <span className="font-bold text-[#16a34a]">1.</span> Install and
+                start QZ Tray on the POS computer.
               </li>
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">2.</span> Install the Zebra ZD220 and
-                receipt-printer Windows drivers.
+                <span className="font-bold text-[#16a34a]">2.</span> Install the
+                Zebra ZD220 and receipt-printer Windows drivers.
               </li>
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">3.</span> Connect the cash drawer to the
-                receipt printer’s DK/DRAWER port.
+                <span className="font-bold text-[#16a34a]">3.</span> Connect the
+                cash drawer to the receipt printer’s DK/DRAWER port.
               </li>
             </ol>
             <button
@@ -3199,7 +3744,9 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
               className="primary-button mt-5 w-full justify-center"
             >
               <Icon name="hardware" />
-              {working === "connect" ? "Connecting…" : "Connect & find printers"}
+              {working === "connect"
+                ? "Connecting…"
+                : "Connect & find printers"}
             </button>
             {connected && (
               <button
@@ -3218,8 +3765,8 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
           <section className="card p-5">
             <h3 className="section-title">Barcode scanner</h3>
             <p className="mt-2 text-xs leading-relaxed text-[#64748b]">
-              Your USB scanner works as a keyboard. No QZ configuration is required. Configure its
-              suffix to send Enter after each barcode.
+              Your USB scanner works as a keyboard. No QZ configuration is
+              required. Configure its suffix to send Enter after each barcode.
             </p>
             <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f0fdf4] p-3 text-xs font-semibold text-[#166534]">
               <Icon name="check" size={16} /> USB HID mode supported
@@ -3231,7 +3778,8 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
           <div className="mb-6">
             <h3 className="section-title">Printer assignments</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              Settings are stored locally because each register can use different devices.
+              Settings are stored locally because each register can use
+              different devices.
             </p>
           </div>
           <div className="space-y-6">
@@ -3250,16 +3798,20 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                 <select
                   value={settings.receiptPrinter}
                   onChange={(event) =>
-                    setSettings({ ...settings, receiptPrinter: event.target.value })
+                    setSettings({
+                      ...settings,
+                      receiptPrinter: event.target.value,
+                    })
                   }
                 >
                   <option value="">Choose receipt printer</option>
                   {printers.map((printer) => (
                     <option key={printer}>{printer}</option>
                   ))}
-                  {settings.receiptPrinter && !printers.includes(settings.receiptPrinter) && (
-                    <option>{settings.receiptPrinter}</option>
-                  )}
+                  {settings.receiptPrinter &&
+                    !printers.includes(settings.receiptPrinter) && (
+                      <option>{settings.receiptPrinter}</option>
+                    )}
                 </select>
               </label>
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -3268,7 +3820,10 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                     type="checkbox"
                     checked={settings.autoPrintReceipt}
                     onChange={(event) =>
-                      setSettings({ ...settings, autoPrintReceipt: event.target.checked })
+                      setSettings({
+                        ...settings,
+                        autoPrintReceipt: event.target.checked,
+                      })
                     }
                   />
                   Auto-print receipts
@@ -3278,7 +3833,10 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                     type="checkbox"
                     checked={settings.autoOpenDrawer}
                     onChange={(event) =>
-                      setSettings({ ...settings, autoOpenDrawer: event.target.checked })
+                      setSettings({
+                        ...settings,
+                        autoOpenDrawer: event.target.checked,
+                      })
                     }
                   />
                   Open drawer for cash
@@ -3290,14 +3848,16 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                   disabled={!settings.receiptPrinter || working === "receipt"}
                   className="secondary-button"
                 >
-                  <Icon name="printer" /> {working === "receipt" ? "Printing…" : "Test receipt"}
+                  <Icon name="printer" />{" "}
+                  {working === "receipt" ? "Printing…" : "Test receipt"}
                 </button>
                 <button
                   onClick={testDrawer}
                   disabled={!settings.receiptPrinter || working === "drawer"}
                   className="secondary-button"
                 >
-                  <Icon name="cash" /> {working === "drawer" ? "Opening…" : "Open drawer"}
+                  <Icon name="cash" />{" "}
+                  {working === "drawer" ? "Opening…" : "Open drawer"}
                 </button>
               </div>
             </div>
@@ -3306,7 +3866,9 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
               <div className="mb-4 flex items-start justify-between">
                 <div>
                   <h4 className="text-sm font-bold">Barcode label printer</h4>
-                  <p className="mt-1 text-[11px] text-[#64748b]">ZPL · USB · 203 DPI</p>
+                  <p className="mt-1 text-[11px] text-[#64748b]">
+                    ZPL · USB · 203 DPI
+                  </p>
                 </div>
                 <span className="badge success">Zebra ZD220</span>
               </div>
@@ -3315,16 +3877,20 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                 <select
                   value={settings.labelPrinter}
                   onChange={(event) =>
-                    setSettings({ ...settings, labelPrinter: event.target.value })
+                    setSettings({
+                      ...settings,
+                      labelPrinter: event.target.value,
+                    })
                   }
                 >
                   <option value="">Choose Zebra printer</option>
                   {printers.map((printer) => (
                     <option key={printer}>{printer}</option>
                   ))}
-                  {settings.labelPrinter && !printers.includes(settings.labelPrinter) && (
-                    <option>{settings.labelPrinter}</option>
-                  )}
+                  {settings.labelPrinter &&
+                    !printers.includes(settings.labelPrinter) && (
+                      <option>{settings.labelPrinter}</option>
+                    )}
                 </select>
               </label>
               <div className="mt-4 grid grid-cols-2 gap-3">
@@ -3336,7 +3902,10 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                     max="104"
                     value={settings.labelWidthMm}
                     onChange={(event) =>
-                      setSettings({ ...settings, labelWidthMm: Number(event.target.value) })
+                      setSettings({
+                        ...settings,
+                        labelWidthMm: Number(event.target.value),
+                      })
                     }
                   />
                 </label>
@@ -3348,7 +3917,10 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                     max="100"
                     value={settings.labelHeightMm}
                     onChange={(event) =>
-                      setSettings({ ...settings, labelHeightMm: Number(event.target.value) })
+                      setSettings({
+                        ...settings,
+                        labelHeightMm: Number(event.target.value),
+                      })
                     }
                   />
                 </label>
@@ -3358,14 +3930,15 @@ function HardwareSetup({ role, notify }: { role: Role; notify: (message: string)
                 disabled={!settings.labelPrinter || working === "label"}
                 className="secondary-button mt-4"
               >
-                <Icon name="printer" /> {working === "label" ? "Printing…" : "Test Zebra label"}
+                <Icon name="printer" />{" "}
+                {working === "label" ? "Printing…" : "Test Zebra label"}
               </button>
             </div>
           </div>
           <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#e2e8f0] pt-5">
             <p className="text-[11px] text-[#64748b]">
-              Manual drawer opening is available to {role === "owner" ? "owners" : "managers"} from
-              this screen.
+              Manual drawer opening is available to{" "}
+              {role === "owner" ? "owners" : "managers"} from this screen.
             </p>
             <button onClick={save} className="primary-button flex-none">
               <Icon name="check" /> Save hardware
@@ -3382,14 +3955,18 @@ function SessionControl({
   staff,
   role,
   onSwitch,
+  onSignOut,
 }: {
   data: State;
   staff: Pick<StaffMember, "name" | "username" | "role">;
   role: Role;
   onSwitch: () => void;
+  onSignOut: () => void;
 }) {
   const { t } = useI18n();
-  const loginHistory = data.history.filter((entry) => entry.type === "Login").slice(0, 20);
+  const loginHistory = data.history
+    .filter((entry) => entry.type === "Login")
+    .slice(0, 20);
   const permissions = {
     owner: [
       "View financial reports and profit",
@@ -3435,7 +4012,8 @@ function SessionControl({
                     .join("")}
                 </div>
                 <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-semibold">
-                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Active now
+                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Active
+                  now
                 </span>
               </div>
               <h3 className="font-display text-2xl">{staff.name}</h3>
@@ -3447,12 +4025,22 @@ function SessionControl({
                 </span>
               </div>
             </div>
-            <div className="p-5">
-              <button onClick={onSwitch} className="primary-button w-full justify-center">
-                <Icon name="logout" /> {t("Switch staff account")}
+            <div className="space-y-2 p-5">
+              <button
+                onClick={onSwitch}
+                className="primary-button w-full justify-center"
+              >
+                <Icon name="user" /> {t("Switch staff account")}
               </button>
-              <p className="mt-3 text-center text-[11px] leading-relaxed text-[#64748b]">
-                A successful account switch creates a new login event in activity history.
+              <button
+                onClick={onSignOut}
+                className="secondary-button w-full justify-center"
+              >
+                <Icon name="logout" /> {t("Sign out")}
+              </button>
+              <p className="pt-1 text-center text-[11px] leading-relaxed text-[#64748b]">
+                A successful account switch creates a new login event in
+                activity history.
               </p>
             </div>
           </section>
@@ -3464,12 +4052,17 @@ function SessionControl({
               </div>
               <div>
                 <h3 className="section-title">{t("Access permissions")}</h3>
-                <p className="mt-0.5 text-xs text-[#7c847e] capitalize">{role} capabilities</p>
+                <p className="mt-0.5 text-xs text-[#7c847e] capitalize">
+                  {role} capabilities
+                </p>
               </div>
             </div>
             <div className="space-y-3">
               {permissions.map((permission) => (
-                <div key={permission} className="flex items-start gap-2.5 text-xs text-[#475569]">
+                <div
+                  key={permission}
+                  className="flex items-start gap-2.5 text-xs text-[#475569]"
+                >
                   <span className="mt-0.5 text-[#16a34a]">
                     <Icon name="check" size={14} />
                   </span>
@@ -3493,7 +4086,10 @@ function SessionControl({
           {loginHistory.length ? (
             <div className="divide-y divide-[#f1f5f9]">
               {loginHistory.map((entry) => (
-                <div key={entry.id} className="flex items-center gap-3 p-4 md:px-6">
+                <div
+                  key={entry.id}
+                  className="flex items-center gap-3 p-4 md:px-6"
+                >
                   <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f1f5f9] text-xs font-bold text-[#475569]">
                     {(entry.actor || "Staff")
                       .split(" ")
@@ -3502,10 +4098,16 @@ function SessionControl({
                       .join("")}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{entry.title}</div>
-                    <div className="mt-0.5 text-xs text-[#94a3b8]">{entry.detail}</div>
+                    <div className="truncate text-sm font-semibold">
+                      {entry.title}
+                    </div>
+                    <div className="mt-0.5 text-xs text-[#94a3b8]">
+                      {entry.detail}
+                    </div>
                   </div>
-                  <div className="text-right text-[11px] text-[#64748b]">{dateTime(entry.at)}</div>
+                  <div className="text-right text-[11px] text-[#64748b]">
+                    {dateTime(entry.at)}
+                  </div>
                 </div>
               ))}
             </div>
@@ -3516,7 +4118,9 @@ function SessionControl({
                   <Icon name="sessions" />
                 </div>
                 <p className="text-sm font-semibold">No login history yet</p>
-                <p className="mt-1 text-xs text-[#94a3b8]">New staff sign-ins will appear here.</p>
+                <p className="mt-1 text-xs text-[#94a3b8]">
+                  New staff sign-ins will appear here.
+                </p>
               </div>
             </div>
           )}
@@ -3538,7 +4142,7 @@ function StaffAccounts({
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
-  const [form, setForm] = useState({ name: "", username: "", role: "cashier" });
+  const [form, setForm] = useState({ name: "", email: "", role: "cashier" });
   const [saving, setSaving] = useState(false);
   const [credentials, setCredentials] = useState<{
     username: string;
@@ -3555,7 +4159,7 @@ function StaffAccounts({
       });
       onData(result.state);
       setCredentials(result.credentials);
-      setForm({ name: "", username: "", role: "cashier" });
+      setForm({ name: "", email: "", role: "cashier" });
       notify("Staff account created");
     } catch (error) {
       notify((error as Error).message);
@@ -3575,7 +4179,8 @@ function StaffAccounts({
           </p>
         </div>
         <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
-          {data.staff.filter((member) => member.status === "active").length} active accounts
+          {data.staff.filter((member) => member.status === "active").length}{" "}
+          active accounts
         </div>
       </div>
 
@@ -3610,8 +4215,12 @@ function StaffAccounts({
                             .join("")}
                         </div>
                         <div>
-                          <div className="font-semibold text-[#0f172a]">{member.name}</div>
-                          <div className="text-xs text-[#8a918b]">@{member.username}</div>
+                          <div className="font-semibold text-[#0f172a]">
+                            {member.name}
+                          </div>
+                          <div className="text-xs text-[#8a918b]">
+                            @{member.username}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -3629,11 +4238,15 @@ function StaffAccounts({
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#22c55e]" : "bg-[#eab308]"}`}
                         />
-                        {member.status === "active" ? "Active" : "Invite pending"}
+                        {member.status === "active"
+                          ? "Active"
+                          : "Invite pending"}
                       </span>
                     </td>
                     <td className="text-xs text-[#7a827b]">
-                      {member.lastActive ? dateTime(member.lastActive) : "Not signed in yet"}
+                      {member.lastActive
+                        ? dateTime(member.lastActive)
+                        : "Not signed in yet"}
                     </td>
                   </tr>
                 ))}
@@ -3649,7 +4262,9 @@ function StaffAccounts({
             </div>
             <div>
               <h3 className="section-title">{t("Create an account")}</h3>
-              <p className="mt-1 text-xs text-[#7c847e]">Owner access is never assigned here.</p>
+              <p className="mt-1 text-xs text-[#7c847e]">
+                Owner access is never assigned here.
+              </p>
             </div>
           </div>
           <div className="space-y-4">
@@ -3657,37 +4272,32 @@ function StaffAccounts({
               Staff name
               <input
                 value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, name: event.target.value })
+                }
                 placeholder="e.g. Jordan Lee"
                 required
               />
             </label>
             <label className="field-label">
-              Username
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#94a3b8]">
-                  @
-                </span>
-                <input
-                  className="pl-8!"
-                  value={form.username}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      username: event.target.value.toLowerCase().replace(/\s/g, ""),
-                    })
-                  }
-                  placeholder="jordan"
-                  minLength={3}
-                  required
-                />
-              </div>
+              Email address
+              <input
+                type="email"
+                value={form.email}
+                onChange={(event) =>
+                  setForm({ ...form, email: event.target.value })
+                }
+                placeholder="staff@example.com"
+                required
+              />
             </label>
             <label className="field-label">
               Access level
               <select
                 value={form.role}
-                onChange={(event) => setForm({ ...form, role: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, role: event.target.value })
+                }
               >
                 <option value="cashier">Cashier — checkout only</option>
                 <option value="manager">Manager — stock and checkout</option>
@@ -3695,10 +4305,13 @@ function StaffAccounts({
             </label>
           </div>
           <div className="mt-5 rounded-xl bg-[#f8fafc] p-3.5 text-[11px] leading-relaxed text-[#64748b]">
-            A temporary 4-digit PIN will be generated once. Give it directly to the staff member so
-            they can activate their account.
+            A temporary password will be generated once. Give it directly to the
+            staff member so they can sign in.
           </div>
-          <button disabled={saving} className="primary-button mt-5 w-full justify-center">
+          <button
+            disabled={saving}
+            className="primary-button mt-5 w-full justify-center"
+          >
             {saving ? (
               "Creating account…"
             ) : (
@@ -3718,20 +4331,21 @@ function StaffAccounts({
             </div>
             <h3 className="text-center font-display text-2xl">Account ready</h3>
             <p className="mx-auto mt-2 max-w-xs text-center text-sm leading-relaxed text-[#64748b]">
-              Share these sign-in details securely. The temporary PIN is only shown now.
+              Share these sign-in details securely. The temporary password is
+              only shown now.
             </p>
-            <div className="my-5 grid grid-cols-2 gap-3">
+            <div className="my-5 space-y-3">
               <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
-                  Username
+                  Email
                 </p>
-                <p className="mt-2 font-semibold">@{credentials.username}</p>
+                <p className="mt-1 font-semibold">{credentials.username}</p>
               </div>
               <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] p-4">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[#16a34a]">
-                  Temporary PIN
+                  Temporary password
                 </p>
-                <p className="mt-2 font-mono text-xl font-bold tracking-[.25em] text-[#166534]">
+                <p className="mt-1 font-mono text-lg font-bold tracking-wider text-[#166534]">
                   {credentials.temporaryPin}
                 </p>
               </div>
