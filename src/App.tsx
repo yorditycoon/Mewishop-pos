@@ -4,15 +4,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import JsBarcode from "jsbarcode";
+
 import { restoreAuthSession, signOutAuth, supabaseRequest } from "./api";
 import {
   connectHardware,
   disconnectHardware,
+  exportSalesToExcel,
   hardwareConnected,
   loadHardwareSettings,
   openCashDrawer,
+  printBrowserDailySummary,
+  printBrowserReceipt,
+  printDailySummary,
   printProductLabels,
   printReceipt,
   saveHardwareSettings,
@@ -28,6 +35,7 @@ type Screen =
   | "cashier"
   | "expenses"
   | "merchants"
+  | "history"
   | "staff"
   | "sessions"
   | "hardware";
@@ -284,6 +292,12 @@ function Icon({ name, size = 19 }: { name: string; size?: number }) {
         <path d="M16 11h6m-3-3v6" />
       </>
     ),
+    history: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
     staff: (
       <>
         <circle cx="9" cy="8" r="4" />
@@ -419,6 +433,11 @@ export default function App() {
     StaffMember,
     "name" | "username" | "role"
   > | null>(null);
+
+  if (staff && requestStaff.name !== staff.name) {
+    requestStaff = { name: staff.name, username: staff.username };
+  }
+
   const [role, setRole] = useState<Role>("owner");
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [data, setData] = useState<State>(fallback);
@@ -546,7 +565,8 @@ export default function App() {
     { id: "inventory", label: t("Inventory") },
     { id: "cashier", label: t("Point of sale") },
     { id: "expenses", label: t("Expenses & assets") },
-    { id: "merchants", label: t("Merchants & history") },
+    { id: "merchants", label: t("Merchants") },
+    { id: "history", label: t("Activity history") },
     { id: "staff", label: t("Staff management") },
     { id: "sessions", label: t("Session control") },
     { id: "hardware", label: t("Hardware") },
@@ -567,6 +587,7 @@ export default function App() {
         "inventory",
         "cashier",
         "expenses",
+        "history",
         "sessions",
         "hardware",
       ].includes(item.id)) ||
@@ -758,6 +779,8 @@ export default function App() {
                               setScreen("merchants");
                             if (notification.id.startsWith("expense-"))
                               setScreen("expenses");
+                            if (notification.id.startsWith("history-"))
+                              setScreen("history");
                           }}
                           className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f8fafc]"
                         >
@@ -860,6 +883,7 @@ export default function App() {
                 notify={setToast}
               />
             )}
+            {screen === "history" && <ActivityHistory data={data} />}
             {screen === "staff" && (
               <StaffAccounts
                 data={data}
@@ -989,14 +1013,11 @@ function LoginPage({
           <h1 className="mt-3 font-display text-4xl leading-tight">
             Sign in to open the register or manage stock.
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-white/60">
-            Authenticated with Supabase Auth. Owner, manager, and cashier
-            permissions are enforced automatically.
+          <p className="mt-4 font-display text-3xl leading-tight">
+            የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::
           </p>
         </div>
-        <div className="text-xs text-white/40">
-          Register 01 · Secured by Supabase Auth
-        </div>
+        <div className="text-xs text-white/40">Debre Mewi Shop</div>
       </div>
 
       <div className="relative flex items-center justify-center p-6">
@@ -1737,7 +1758,7 @@ function Dashboard({
               </p>
             </div>
             <button
-              onClick={() => setScreen("merchants")}
+              onClick={() => setScreen("history")}
               className="text-button"
             >
               View history <Icon name="arrow" size={14} />
@@ -2149,6 +2170,30 @@ function Summary({
   );
 }
 
+function BarcodeSvg({ value }: { value: string }) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (!svgRef.current || !value) return;
+    try {
+      JsBarcode(svgRef.current, value, {
+        format: "CODE128",
+        lineColor: "#0f172a",
+        width: 2,
+        height: 64,
+        displayValue: true,
+        fontSize: 13,
+        margin: 8,
+        background: "#ffffff",
+      });
+    } catch {
+      // Fallback if barcode contains unsupported characters
+    }
+  }, [value]);
+
+  return <svg ref={svgRef} className="mx-auto max-w-full" />;
+}
+
 function Inventory({
   data,
   role,
@@ -2163,9 +2208,13 @@ function Inventory({
   const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [labelQty, setLabelQty] = useState("1");
   const [editing, setEditing] = useState<Product | null>(null);
   const [newPrice, setNewPrice] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const selected = data.products.find((p) => p.id === selectedId) || null;
   const categories = [
     "All",
     ...Array.from(new Set(data.products.map((p) => p.category))),
@@ -2177,6 +2226,7 @@ function Inventory({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+
   async function updatePrice(event: FormEvent) {
     event.preventDefault();
     if (!editing) return;
@@ -2195,6 +2245,355 @@ function Inventory({
       setSaving(false);
     }
   }
+
+  async function handlePrintLabels(product: Product) {
+    const qty = Math.max(1, Number(labelQty) || 1);
+    try {
+      await printProductLabels(
+        {
+          name: product.name,
+          barcode: product.barcode,
+          price: Number(product.price),
+          size: product.size,
+          color: product.color,
+        },
+        qty,
+      );
+      notify(`${qty} label${qty === 1 ? "" : "s"} sent to Zebra`);
+    } catch (error) {
+      notify(`${(error as Error).message}. Using browser print instead.`);
+      window.print();
+    }
+  }
+
+  // --- PRODUCT DETAIL VIEW ---
+  if (selected) {
+    const supplier = data.merchants.find((m) => m.id === selected.merchantId);
+    const productSales = data.sales.filter((sale) =>
+      sale.items.some((item) => item.productId === selected.id),
+    );
+    const totalSold = productSales.reduce(
+      (sum, sale) =>
+        sum +
+        sale.items
+          .filter((item) => item.productId === selected.id)
+          .reduce((n, item) => n + item.quantity, 0),
+      0,
+    );
+    const unitProfit =
+      selected.cost != null ? selected.price - selected.cost : null;
+    const marginPct =
+      selected.cost != null && selected.price > 0
+        ? Math.round(((selected.price - selected.cost) / selected.price) * 100)
+        : null;
+
+    return (
+      <div className="mx-auto max-w-[1200px]">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <button
+            onClick={() => setSelectedId(null)}
+            className="secondary-button"
+          >
+            <span className="inline-flex rotate-180">
+              <Icon name="arrow" size={16} />
+            </span>
+            Back to inventory
+          </button>
+          <div className="flex flex-wrap gap-2">
+            {role === "owner" && (
+              <button
+                onClick={() => {
+                  setEditing(selected);
+                  setNewPrice(String(selected.price));
+                }}
+                className="secondary-button"
+              >
+                Edit selling price
+              </button>
+            )}
+            <button
+              onClick={() => handlePrintLabels(selected)}
+              className="primary-button"
+            >
+              <Icon name="printer" /> Print labels
+            </button>
+          </div>
+        </div>
+
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="eyebrow">{selected.category}</p>
+            <h2 className="font-display text-3xl">{selected.name}</h2>
+            <p className="mt-1 text-sm text-[#687168]">
+              {selected.type === "variant"
+                ? `Variant: ${[selected.size, selected.color].filter(Boolean).join(" · ") || "Standard"}`
+                : "Tracking: Simple quantity"}
+            </p>
+          </div>
+          {selected.quantity <= selected.lowAt ? (
+            <span className="badge danger">Low stock</span>
+          ) : (
+            <span className="badge success">Healthy stock</span>
+          )}
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-[1.2fr_.8fr]">
+          <div className="space-y-5">
+            <section className="card p-6">
+              <h3 className="section-title mb-5">Stock & pricing</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-2xl bg-[#f8fafc] p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                    Selling price
+                  </p>
+                  <p className="mt-1 font-display text-2xl text-[#0f172a]">
+                    <Money value={selected.price} />
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#f8fafc] p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                    In stock
+                  </p>
+                  <p className="mt-1 font-display text-2xl text-[#0f172a]">
+                    {selected.quantity}{" "}
+                    <span className="text-xs font-normal text-[#64748b]">
+                      units (alert at {selected.lowAt})
+                    </span>
+                  </p>
+                </div>
+                {role === "owner" && selected.cost != null && (
+                  <>
+                    <div className="rounded-2xl bg-[#f8fafc] p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                        Buying cost
+                      </p>
+                      <p className="mt-1 font-display text-2xl text-[#0f172a]">
+                        <Money value={selected.cost} />
+                      </p>
+                    </div>
+                    <div className="rounded-2xl bg-[#f0fdf4] p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#15803d]">
+                        Unit profit & margin
+                      </p>
+                      <p className="mt-1 font-display text-2xl text-[#166534]">
+                        <Money value={unitProfit || 0} />{" "}
+                        <span className="text-xs font-semibold">
+                          ({marginPct}%)
+                        </span>
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="mt-5 space-y-2.5 border-t border-[#e2e8f0] pt-4 text-sm">
+                <Summary
+                  label="Total retail value in stock"
+                  value={<Money value={selected.price * selected.quantity} />}
+                />
+                {role === "owner" && selected.cost != null && (
+                  <Summary
+                    label="Total cost value in stock"
+                    value={<Money value={selected.cost * selected.quantity} />}
+                  />
+                )}
+                <Summary
+                  label="Total units sold"
+                  value={`${totalSold} units`}
+                />
+                <Summary label="Barcode number" value={selected.barcode} />
+              </div>
+            </section>
+
+            <section className="card p-6">
+              <div className="mb-4 flex items-center gap-3">
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#f0fdf4] text-[#166534]">
+                  <Icon name="merchants" />
+                </div>
+                <div>
+                  <h3 className="section-title">Supplier information</h3>
+                  <p className="text-xs text-[#7c847e]">
+                    Merchant linked to this item
+                  </p>
+                </div>
+              </div>
+              {supplier ? (
+                <div className="space-y-3 text-sm">
+                  <Summary label="Business name" value={supplier.name} strong />
+                  <Summary label="Contact person" value={supplier.contact} />
+                  <Summary label="Phone" value={supplier.phone} />
+                  {supplier.address && (
+                    <Summary label="Address" value={supplier.address} />
+                  )}
+                  {supplier.paymentTerms && (
+                    <Summary
+                      label="Payment terms"
+                      value={supplier.paymentTerms}
+                    />
+                  )}
+                  {supplier.notes && (
+                    <div className="rounded-xl bg-[#f8fafc] p-3 text-xs text-[#475569]">
+                      {supplier.notes}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[#64748b]">
+                  No supplier is linked to this product.
+                </p>
+              )}
+            </section>
+          </div>
+
+          <div className="space-y-5">
+            <section className="card p-6">
+              <h3 className="section-title mb-1">Scannable barcode</h3>
+              <p className="mb-4 text-xs text-[#7c847e]">
+                Ready for USB scanner or Zebra ZD220 label printing
+              </p>
+
+              <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white p-5 text-center">
+                <div className="text-[10px] font-bold uppercase tracking-[.2em] text-[#64748b]">
+                  Debre Mewi
+                </div>
+                <div className="mt-1 text-sm font-bold text-[#0f172a]">
+                  {selected.name}
+                </div>
+                {(selected.size || selected.color) && (
+                  <div className="text-xs text-[#64748b]">
+                    {[selected.size, selected.color]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
+                <div className="my-3 flex justify-center">
+                  <BarcodeSvg value={selected.barcode} />
+                </div>
+                <div className="text-base font-bold text-[#0f172a]">
+                  <Money value={selected.price} />
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-end gap-2">
+                <label className="field-label w-24">
+                  Copies
+                  <input
+                    type="number"
+                    min="1"
+                    value={labelQty}
+                    onChange={(e) => setLabelQty(e.target.value)}
+                  />
+                </label>
+                <button
+                  onClick={() => handlePrintLabels(selected)}
+                  className="primary-button flex-1 justify-center"
+                >
+                  <Icon name="printer" /> Print {labelQty || 1} label
+                  {Number(labelQty) === 1 ? "" : "s"}
+                </button>
+              </div>
+            </section>
+
+            <section className="card p-6">
+              <h3 className="section-title mb-3">Recent sales</h3>
+              {productSales.length ? (
+                <div className="divide-y divide-[#f1f5f9]">
+                  {productSales.slice(0, 5).map((sale) => {
+                    const line = sale.items.find(
+                      (i) => i.productId === selected.id,
+                    );
+                    return (
+                      <div
+                        key={sale.id}
+                        className="flex items-center justify-between py-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-semibold text-[#0f172a]">
+                            {sale.id} · {line?.quantity || 1} sold
+                          </div>
+                          <div className="text-[#64748b]">
+                            {dateTime(sale.at)} · {sale.cashier}
+                          </div>
+                        </div>
+                        <div className="font-semibold text-[#0f172a]">
+                          <Money
+                            value={
+                              (line?.price || selected.price) *
+                              (line?.quantity || 1)
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-[#94a3b8]">
+                  No sales recorded for this item yet.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+
+        {editing && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={updatePrice}
+              className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+            >
+              <p className="eyebrow">Owner approval</p>
+              <h3 className="font-display text-2xl">Change selling price</h3>
+              <p className="mt-2 text-sm text-[#64748b]">{editing.name}</p>
+              <div className="my-5 grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-[#f8fafc] p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                    Current price
+                  </p>
+                  <p className="mt-1 font-semibold">
+                    <Money value={editing.price} />
+                  </p>
+                </div>
+                <label className="field-label">
+                  New price
+                  <input
+                    autoFocus
+                    type="number"
+                    min=".01"
+                    step=".01"
+                    value={newPrice}
+                    onChange={(event) => setNewPrice(event.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+              <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
+                Your name, the previous price, and the new price will be saved
+                to activity history.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="secondary-button flex-1 justify-center"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={saving}
+                  className="primary-button flex-1 justify-center"
+                >
+                  {saving ? "Saving…" : "Update price"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // --- INVENTORY LIST VIEW ---
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -2247,9 +2646,16 @@ function Inventory({
             </thead>
             <tbody>
               {products.map((p) => (
-                <tr key={p.id}>
+                <tr
+                  key={p.id}
+                  onClick={() => {
+                    setSelectedId(p.id);
+                    setLabelQty("1");
+                  }}
+                  className="cursor-pointer transition hover:bg-[#f8fafc]"
+                >
                   <td>
-                    <div className="font-semibold">{p.name}</div>
+                    <div className="font-semibold text-[#0f172a]">{p.name}</div>
                     <div className="text-xs text-[#8a918b]">{p.category}</div>
                   </td>
                   <td>
@@ -2270,7 +2676,8 @@ function Inventory({
                       </span>
                       {role === "owner" && (
                         <button
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setEditing(p);
                             setNewPrice(String(p.price));
                           }}
@@ -2376,6 +2783,36 @@ function Cashier({
   const [method, setMethod] = useState<"Cash" | "Card">("Card");
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
+  const todayKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const [showSalesLog, setShowSalesLog] = useState(false);
+  const [reportDate, setReportDate] = useState(todayKey);
+
+  const salesForDate = data.sales.filter((s) => {
+    const d = new Date(s.at);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return key === reportDate;
+  });
+
+  async function printDayBill() {
+    if (!salesForDate.length) return notify("No sales found for that date");
+    try {
+      await printDailySummary(salesForDate, reportDate, loadHardwareSettings());
+      notify("Daily summary sent to printer");
+    } catch (error) {
+      notify(`${(error as Error).message}. Opening browser print.`);
+      printBrowserDailySummary(salesForDate, reportDate);
+    }
+  }
+
+  function downloadDayExcel() {
+    if (!salesForDate.length) return notify("No sales found for that date");
+    exportSalesToExcel(salesForDate, reportDate, role === "owner");
+    notify(`Exported ${salesForDate.length} sales to Excel (.csv)`);
+  }
+
   const matches = query
     ? data.products
         .filter(
@@ -2387,6 +2824,7 @@ function Cashier({
         )
         .slice(0, 5)
     : [];
+
   function add(product: Product) {
     setCart((c) => {
       const found = c.find((x) => x.product.id === product.id);
@@ -2400,14 +2838,17 @@ function Cashier({
     });
     setQuery("");
   }
+
   function scan(e: FormEvent) {
     e.preventDefault();
     const found = data.products.find((p) => p.barcode === query);
     if (found) add(found);
     else notify("No item found for that barcode");
   }
+
   const subtotal = cart.reduce((n, x) => n + x.product.price * x.quantity, 0);
   const total = subtotal * (1 - discount / 100);
+
   async function checkout() {
     if (!cart.length) return;
     setPaying(true);
@@ -2461,14 +2902,15 @@ function Cashier({
       setPaying(false);
     }
   }
+
   async function printCurrentReceipt() {
     if (!receipt) return;
     try {
       await printReceipt(receipt, loadHardwareSettings(), false);
       notify("Receipt sent to printer");
     } catch (error) {
-      notify(`${(error as Error).message}. Using browser print instead.`);
-      window.print();
+      notify(`${(error as Error).message}. Opening browser receipt.`);
+      printBrowserReceipt(receipt);
     }
   }
 
@@ -2484,15 +2926,25 @@ function Cashier({
       notify((error as Error).message || "Cash drawer did not respond");
     }
   }
+
   return (
     <div className="mx-auto grid max-w-[1400px] gap-5 xl:grid-cols-[1fr_420px]">
       <section>
-        <div className="mb-5">
-          <p className="eyebrow">Register 01</p>
-          <h2 className="font-display text-3xl">{t("New sale")}</h2>
-          <p className="mt-2 text-sm text-[#687168]">
-            Scan a barcode or search the product list.
-          </p>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow">Register 01</p>
+            <h2 className="font-display text-3xl">{t("New sale")}</h2>
+            <p className="mt-2 text-sm text-[#687168]">
+              Scan a barcode or search the product list.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSalesLog(true)}
+            className="secondary-button"
+          >
+            <Icon name="printer" /> Recent sales & daily report
+          </button>
         </div>
         <form onSubmit={scan} className="relative mb-5">
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#166534]">
@@ -2560,6 +3012,7 @@ function Cashier({
             ))}
         </div>
       </section>
+
       <aside className="card flex min-h-[680px] flex-col overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5">
           <div>
@@ -2716,64 +3169,274 @@ function Cashier({
           </button>
         </div>
       </aside>
-      {receipt && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0e1b13]/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#dcfce7] text-[#166534]">
-              <Icon name="check" size={24} />
+
+      {showSalesLog && (
+        <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <div className="my-6 w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[#e2e8f0] p-5 md:p-6">
+              <div>
+                <p className="eyebrow">Register 01</p>
+                <h3 className="font-display text-2xl">
+                  Recent sales & daily report
+                </h3>
+                <p className="mt-1 text-xs text-[#64748b]">
+                  Reprint any bill, print the day's summary, or export to Excel.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSalesLog(false)}
+                className="icon-button text-lg"
+                aria-label="Close"
+              >
+                ×
+              </button>
             </div>
-            <h3 className="text-center font-display text-2xl">
-              Payment complete
-            </h3>
-            <p className="mt-1 text-center text-sm text-[#7a827b]">
-              Receipt {receipt.id}
-            </p>
-            <div className="my-5 border-y border-dashed border-[#d8ddd5] py-4">
-              {receipt.items.map((i) => (
-                <div
-                  className="mb-2 flex justify-between text-sm"
-                  key={i.productId}
+
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
+              <label className="field-label w-44">
+                Select date
+                <input
+                  type="date"
+                  value={reportDate}
+                  onChange={(e) => {
+                    if (e.target.value) setReportDate(e.target.value);
+                  }}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={printDayBill}
+                  className="secondary-button"
                 >
-                  <span>
-                    {i.quantity} × {i.name}
-                  </span>
-                  <span>
-                    <Money value={i.price * i.quantity} />
-                  </span>
-                </div>
-              ))}
-              <div className="mt-3 flex justify-between border-t border-[#e4e7e1] pt-3 font-bold">
-                <span>Total</span>
-                <span>
-                  <Money value={receipt.total} />
-                </span>
+                  <Icon name="printer" /> Print day bill
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadDayExcel}
+                  className="primary-button"
+                >
+                  <Icon name="box" /> Export Excel
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={printCurrentReceipt}
-                className="secondary-button flex-1 justify-center"
-              >
-                <Icon name="printer" /> Print
-              </button>
-              {receipt.method === "Cash" && role !== "cashier" && (
-                <button
-                  onClick={manuallyOpenDrawer}
-                  className="secondary-button flex-1 justify-center"
-                >
-                  <Icon name="cash" /> Open drawer
-                </button>
+
+            <div className="max-h-[420px] overflow-y-auto">
+              {salesForDate.length ? (
+                <div className="divide-y divide-[#f1f5f9]">
+                  {salesForDate.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-[#f8fafc] md:px-6"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-[#0f172a]">
+                            {s.id}
+                          </span>
+                          <span className="badge">{s.method}</span>
+                        </div>
+                        <div className="mt-1 text-xs text-[#64748b]">
+                          {dateTime(s.at)} · {s.cashier} ·{" "}
+                          {s.items.reduce((n, i) => n + i.quantity, 0)} items
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-semibold text-[#0f172a]">
+                          <Money value={s.total} />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReceipt(s)}
+                          className="secondary-button py-1.5! text-xs!"
+                        >
+                          <Icon name="printer" size={15} /> View / Reprint
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-12 text-center text-sm text-[#64748b]">
+                  No sales recorded on {reportDate}.
+                </div>
               )}
-              <button
-                onClick={() => setReceipt(null)}
-                className="primary-button flex-1 justify-center"
-              >
-                Done
-              </button>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-[#e2e8f0] bg-[#f8fafc] px-6 py-3.5 text-xs">
+              <span className="text-[#64748b]">
+                {salesForDate.length} receipt
+                {salesForDate.length === 1 ? "" : "s"} on {reportDate}
+              </span>
+              <span className="font-bold text-[#0f172a]">
+                Day total:{" "}
+                <Money
+                  value={salesForDate.reduce((sum, s) => sum + s.total, 0)}
+                />
+              </span>
             </div>
           </div>
         </div>
       )}
+
+      {receipt &&
+        (() => {
+          const hw = loadHardwareSettings();
+          const discountAmount = Math.max(0, receipt.subtotal - receipt.total);
+          const vatIncluded =
+            hw.showVat && hw.vatRate > 0
+              ? receipt.total - receipt.total / (1 + hw.vatRate / 100)
+              : 0;
+          const totalUnits = receipt.items.reduce(
+            (sum, i) => sum + i.quantity,
+            0,
+          );
+          const formattedDate = new Intl.DateTimeFormat("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }).format(new Date(receipt.at));
+
+          return (
+            <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0e1b13]/60 p-4 backdrop-blur-sm">
+              <div className="w-full max-w-[360px] rounded-2xl bg-white p-5 shadow-2xl">
+                <div className="rounded-xl border border-[#e2e8f0] bg-[#fcfcfc] p-4 font-mono text-[12px] leading-relaxed text-[#0f172a]">
+                  <div className="text-center">
+                    <div className="text-base font-bold tracking-wider">
+                      {hw.shopName || "DEBRE MEWI"}
+                    </div>
+                    {hw.shopAddress && (
+                      <div className="text-[11px] text-[#475569]">
+                        {hw.shopAddress}
+                      </div>
+                    )}
+                    {hw.shopPhone && (
+                      <div className="text-[11px] text-[#475569]">
+                        Tel: {hw.shopPhone}
+                      </div>
+                    )}
+                    {hw.trn && (
+                      <div className="text-[11px] text-[#475569]">
+                        TRN: {hw.trn}
+                      </div>
+                    )}
+                    <div className="mt-1 text-[11px] font-bold tracking-widest">
+                      {hw.showVat ? "TAX INVOICE" : "SALES RECEIPT"}
+                    </div>
+                  </div>
+
+                  <div className="my-2.5 border-t-2 border-[#0f172a]" />
+
+                  <div className="space-y-0.5 text-[11px]">
+                    <div className="flex justify-between">
+                      <span>Receipt:</span>
+                      <span className="font-semibold">{receipt.id}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Date:</span>
+                      <span>{formattedDate}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Cashier:</span>
+                      <span>{receipt.cashier}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Payment:</span>
+                      <span>{receipt.method}</span>
+                    </div>
+                  </div>
+
+                  <div className="my-2.5 border-t border-dashed border-[#94a3b8]" />
+
+                  <div className="space-y-2">
+                    {receipt.items.map((i) => (
+                      <div key={i.productId}>
+                        <div className="font-bold">{i.name}</div>
+                        <div className="flex justify-between text-[11px] text-[#475569]">
+                          <span>
+                            {i.quantity} × {i.price.toFixed(2)}
+                          </span>
+                          <span className="font-medium text-[#0f172a]">
+                            AED {(i.quantity * i.price).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="my-2.5 border-t border-dashed border-[#94a3b8]" />
+
+                  <div className="space-y-1 text-[11px]">
+                    <div className="flex justify-between">
+                      <span>Items:</span>
+                      <span>{totalUnits}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Subtotal:</span>
+                      <span>AED {receipt.subtotal.toFixed(2)}</span>
+                    </div>
+                    {discountAmount > 0 && (
+                      <div className="flex justify-between">
+                        <span>Discount ({receipt.discount}%):</span>
+                        <span>-AED {discountAmount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {hw.showVat && (
+                      <div className="flex justify-between">
+                        <span>VAT ({hw.vatRate}% incl.):</span>
+                        <span>AED {vatIncluded.toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="my-2.5 border-t-2 border-[#0f172a]" />
+
+                  <div className="flex justify-between text-base font-bold">
+                    <span>TOTAL:</span>
+                    <span>AED {receipt.total.toFixed(2)}</span>
+                  </div>
+
+                  <div className="my-2.5 border-t-2 border-[#0f172a]" />
+
+                  <div className="mt-2 whitespace-pre-line text-center text-[11px] text-[#475569]">
+                    <div className="font-bold text-[#0f172a]">
+                      Thank you for shopping with us!
+                    </div>
+                    {hw.receiptFooter && (
+                      <div className="mt-0.5">{hw.receiptFooter}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    onClick={printCurrentReceipt}
+                    className="secondary-button flex-1 justify-center"
+                  >
+                    <Icon name="printer" /> Print
+                  </button>
+                  {receipt.method === "Cash" && role !== "cashier" && (
+                    <button
+                      onClick={manuallyOpenDrawer}
+                      className="secondary-button flex-1 justify-center"
+                    >
+                      <Icon name="cash" /> Open drawer
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setReceipt(null)}
+                    className="primary-button flex-1 justify-center"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 }
@@ -3264,7 +3927,6 @@ function Merchants({
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"merchants" | "history">("merchants");
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -3296,7 +3958,6 @@ function Merchants({
         notes: "",
       });
       setShowForm(false);
-      setTab("merchants");
       notify(`${result.merchant.name} registered`);
     } catch (error) {
       notify((error as Error).message);
@@ -3310,30 +3971,17 @@ function Merchants({
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">{t("Records")}</p>
-          <h2 className="font-display text-3xl">{t("Merchants & history")}</h2>
+          <h2 className="font-display text-3xl">{t("Merchants")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Supplier accounts and a complete movement trail.
+            Supplier accounts, balances, and payment terms.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
           <Icon name="plus" /> {t("Register merchant")}
         </button>
       </div>
-      <div className="mb-5 flex w-fit rounded-xl bg-[#e8ebe4] p-1">
-        <button
-          onClick={() => setTab("merchants")}
-          className={`tab-button ${tab === "merchants" ? "active" : ""}`}
-        >
-          {t("Merchants")}
-        </button>
-        <button
-          onClick={() => setTab("history")}
-          className={`tab-button ${tab === "history" ? "active" : ""}`}
-        >
-          {t("Activity history")}
-        </button>
-      </div>
-      {tab === "merchants" ? (
+
+      {data.merchants.length ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.merchants.map((m, i) => (
             <div key={m.id} className="card p-5">
@@ -3392,57 +4040,19 @@ function Merchants({
           ))}
         </div>
       ) : (
-        <div className="card overflow-hidden">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Event</th>
-                  <th>Date & time</th>
-                  <th>Details</th>
-                  <th>Staff member</th>
-                  <th className="text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.history.map((h) => (
-                  <tr key={h.id}>
-                    <td>
-                      <span
-                        className={`badge ${h.type === "Receiving" ? "success" : h.type === "Payment" ? "purple" : h.type === "Adjustment" ? "danger" : ""}`}
-                      >
-                        {h.type}
-                      </span>
-                    </td>
-                    <td>{dateTime(h.at)}</td>
-                    <td>
-                      <div className="font-semibold">{h.title}</div>
-                      <div className="text-xs text-[#858d86]">{h.detail}</div>
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
-                          {(h.actor || "System")
-                            .split(" ")
-                            .map((part) => part[0])
-                            .slice(0, 2)
-                            .join("")}
-                        </span>
-                        <span className="text-xs font-medium">
-                          {h.actor || "System"}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="text-right font-semibold">
-                      {h.amount ? <Money value={h.amount} /> : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="card grid min-h-64 place-items-center p-8 text-center">
+          <div>
+            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
+              <Icon name="merchants" />
+            </div>
+            <p className="text-sm font-semibold">No merchants registered yet</p>
+            <p className="mt-1 text-xs text-[#94a3b8]">
+              Click Register merchant to add your first supplier.
+            </p>
           </div>
         </div>
       )}
+
       {showForm && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
           <form
@@ -3573,6 +4183,128 @@ function Merchants({
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+function ActivityHistory({ data }: { data: State }) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("All");
+
+  const types = [
+    "All",
+    ...Array.from(new Set(data.history.map((h) => h.type))),
+  ];
+
+  const entries = data.history.filter(
+    (h) =>
+      (typeFilter === "All" || h.type === typeFilter) &&
+      `${h.title} ${h.detail} ${h.actor || ""} ${h.type}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+
+  return (
+    <div className="mx-auto max-w-[1300px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Records")}</p>
+          <h2 className="font-display text-3xl">{t("Activity history")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Complete movement trail across sales, stock deliveries, expenses,
+            and staff logins.
+          </p>
+        </div>
+        <span className="badge">{entries.length} events</span>
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap gap-3 border-b border-[#e2e8f0] p-4 md:p-5">
+          <div className="relative min-w-[220px] flex-1">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788078]">
+              <Icon name="search" size={17} />
+            </span>
+            <input
+              className="search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search receipt, item, staff member…"
+            />
+          </div>
+          <select
+            className="filter-select"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+          >
+            {types.map((type) => (
+              <option key={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date & time</th>
+                <th>Details</th>
+                <th>Staff member</th>
+                <th className="text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((h) => (
+                <tr key={h.id}>
+                  <td>
+                    <span
+                      className={`badge ${
+                        h.type === "Receiving"
+                          ? "success"
+                          : h.type === "Payment" || h.type === "Merchant"
+                            ? "purple"
+                            : h.type === "Adjustment" || h.type === "Deleted"
+                              ? "danger"
+                              : ""
+                      }`}
+                    >
+                      {h.type}
+                    </span>
+                  </td>
+                  <td>{dateTime(h.at)}</td>
+                  <td>
+                    <div className="font-semibold">{h.title}</div>
+                    <div className="text-xs text-[#858d86]">{h.detail}</div>
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
+                        {(h.actor || "System")
+                          .split(" ")
+                          .map((part) => part[0])
+                          .slice(0, 2)
+                          .join("")}
+                      </span>
+                      <span className="text-xs font-medium">
+                        {h.actor || "System"}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="text-right font-semibold">
+                    {h.amount ? <Money value={h.amount} /> : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!entries.length && (
+            <div className="p-12 text-center text-sm text-[#7a827b]">
+              No activity matches that filter.
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
