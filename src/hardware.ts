@@ -44,15 +44,14 @@ export const defaultHardwareSettings: HardwareSettings = {
   autoOpenDrawer: true,
   labelWidthMm: 50,
   labelHeightMm: 30,
-  shopName: "DEBRE MEWI",
-  shopAddress: "Dubai, United Arab Emirates",
-  shopPhone: "+971 XX XXX XXXX",
+  shopName: "Mewi General Trading LLC",
+  shopAddress: "K.M Trading Building, Dubai",
+  shopPhone: "+971556656850",
   trn: "",
   showVat: false,
   vatRate: 5,
-  receiptFooter: "Exchange within 7 days with receipt.\nNo cash refunds.",
+  receiptFooter: "",
 };
-
 export function loadHardwareSettings(): HardwareSettings {
   try {
     return {
