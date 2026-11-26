@@ -32,6 +32,7 @@ type Screen =
   | "dashboard"
   | "receiving"
   | "inventory"
+  | "categories"
   | "cashier"
   | "expenses"
   | "merchants"
@@ -117,6 +118,48 @@ type State = {
   expenses: Expense[];
 };
 
+type CategoryGroup = {
+  id: string;
+  name: string;
+  subcategories: string[];
+};
+
+const categoriesStorageKey = "mewi-categories";
+
+const defaultCategories: CategoryGroup[] = [
+  {
+    id: "cat-1",
+    name: "Clothing",
+    subcategories: ["Dresses", "Pants", "Shirts"],
+  },
+  { id: "cat-2", name: "Shoes", subcategories: ["Men", "Women", "Kids"] },
+  {
+    id: "cat-3",
+    name: "Home & Decor",
+    subcategories: ["Frames", "Kitchen", "Decor"],
+  },
+  {
+    id: "cat-4",
+    name: "Accessories",
+    subcategories: ["Bags", "Jewelry", "Belts"],
+  },
+];
+
+function loadCategories(): CategoryGroup[] {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(categoriesStorageKey) || "null",
+    );
+    return Array.isArray(saved) && saved.length ? saved : defaultCategories;
+  } catch {
+    return defaultCategories;
+  }
+}
+
+function saveCategories(list: CategoryGroup[]) {
+  localStorage.setItem(categoriesStorageKey, JSON.stringify(list));
+}
+
 const formatAmount = (n: number) =>
   new Intl.NumberFormat("en-AE", {
     minimumFractionDigits: 2,
@@ -162,6 +205,7 @@ const amharic: Record<string, string> = {
   Overview: "አጠቃላይ",
   Receiving: "ዕቃ መቀበያ",
   Inventory: "የዕቃ ዝርዝር",
+  Categories: "ምድቦች",
   "Point of sale": "መሸጫ",
   "Expenses & assets": "ወጪዎች እና ንብረቶች",
   "Merchants & history": "አቅራቢዎች እና ታሪክ",
@@ -271,6 +315,12 @@ function Icon({ name, size = 19 }: { name: string; size?: number }) {
         <circle cx="8" cy="6" r="1" />
         <circle cx="16" cy="12" r="1" />
         <circle cx="10" cy="18" r="1" />
+      </>
+    ),
+    categories: (
+      <>
+        <path d="M4 7h16M4 12h10M4 17h12" />
+        <path d="M18 14v6m-3-3h6" />
       </>
     ),
     cashier: (
@@ -471,11 +521,7 @@ export default function App() {
           setRole(session.user.role);
           setData(session.state);
           setScreen(
-            session.user.role === "cashier"
-              ? "cashier"
-              : session.user.role === "manager"
-                ? "inventory"
-                : "dashboard",
+            session.user.role === "cashier" ? "cashier" : "dashboard",
           );
         }
       })
@@ -484,13 +530,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (role === "cashier" && !["cashier", "sessions"].includes(screen))
+    if (role === "cashier" && !["cashier", "sessions"].includes(screen)) {
       setScreen("cashier");
-    if (
-      role === "manager" &&
-      ["dashboard", "merchants", "staff"].includes(screen)
-    ) {
-      setScreen("inventory");
     }
   }, [role, screen]);
 
@@ -545,13 +586,7 @@ export default function App() {
             setStaff(session);
             setRole(session.role);
             setData(result.state);
-            setScreen(
-              session.role === "cashier"
-                ? "cashier"
-                : session.role === "manager"
-                  ? "inventory"
-                  : "dashboard",
-            );
+            setScreen(session.role === "cashier" ? "cashier" : "dashboard");
             setToast(`Welcome back, ${session.name}`);
           }}
         />
@@ -563,6 +598,7 @@ export default function App() {
     { id: "dashboard", label: t("Overview") },
     { id: "receiving", label: t("Receiving") },
     { id: "inventory", label: t("Inventory") },
+    { id: "categories", label: t("Categories") },
     { id: "cashier", label: t("Point of sale") },
     { id: "expenses", label: t("Expenses & assets") },
     { id: "merchants", label: t("Merchants") },
@@ -581,16 +617,7 @@ export default function App() {
   };
   const canOpen = (item: { id: Screen }) =>
     role === "owner" ||
-    (role === "manager" &&
-      [
-        "receiving",
-        "inventory",
-        "cashier",
-        "expenses",
-        "history",
-        "sessions",
-        "hardware",
-      ].includes(item.id)) ||
+    role === "manager" ||
     item.id === "cashier" ||
     item.id === "sessions";
   const notifications = [
@@ -644,7 +671,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-display text-[20px] leading-none">
-                Debre Mewi
+                Mewi General Trading LLC
               </div>
               <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
                 {t("Shop management")}
@@ -859,6 +886,7 @@ export default function App() {
                 notify={setToast}
               />
             )}
+            {screen === "categories" && <CategoriesPage notify={setToast} />}
             {screen === "cashier" && (
               <Cashier
                 data={data}
@@ -943,13 +971,7 @@ export default function App() {
               setRole(session.role);
               setData(result.state);
               setShowLogin(false);
-              setScreen(
-                session.role === "cashier"
-                  ? "cashier"
-                  : session.role === "manager"
-                    ? "inventory"
-                    : "dashboard",
-              );
+              setScreen(session.role === "cashier" ? "cashier" : "dashboard");
               setToast(`Signed in as ${session.name}`);
             }}
           />
@@ -1000,7 +1022,9 @@ function LoginPage({
             <Icon name="trend" />
           </div>
           <div>
-            <div className="font-display text-2xl leading-none">Debre Mewi</div>
+            <div className="font-display text-2xl leading-none">
+              Mewi General Trading LLC
+            </div>
             <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
               Shop management
             </div>
@@ -1017,7 +1041,7 @@ function LoginPage({
             የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::
           </p>
         </div>
-        <div className="text-xs text-white/40">Debre Mewi Shop</div>
+        <div className="text-xs text-white/40">Mewi General Trading LLC</div>
       </div>
 
       <div className="relative flex items-center justify-center p-6">
@@ -1840,6 +1864,184 @@ function Metric({
   );
 }
 
+function CategoriesPage({ notify }: { notify: (message: string) => void }) {
+  const [categories, setCategories] = useState<CategoryGroup[]>(() =>
+    loadCategories(),
+  );
+  const [newCategory, setNewCategory] = useState("");
+  const [subInputs, setSubInputs] = useState<Record<string, string>>({});
+
+  function updateList(next: CategoryGroup[]) {
+    setCategories(next);
+    saveCategories(next);
+  }
+
+  function addCategory(e: FormEvent) {
+    e.preventDefault();
+    const name = newCategory.trim();
+    if (!name) return;
+    if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      return notify("That category already exists");
+    }
+    updateList([
+      ...categories,
+      { id: `cat-${Date.now()}`, name, subcategories: [] },
+    ]);
+    setNewCategory("");
+    notify(`Category "${name}" added`);
+  }
+
+  function removeCategory(id: string, name: string) {
+    if (categories.length <= 1) {
+      return notify("Keep at least one category");
+    }
+    updateList(categories.filter((c) => c.id !== id));
+    notify(`Category "${name}" removed`);
+  }
+
+  function addSubcategory(catId: string) {
+    const value = (subInputs[catId] || "").trim();
+    if (!value) return;
+    const target = categories.find((c) => c.id === catId);
+    if (
+      target?.subcategories.some((s) => s.toLowerCase() === value.toLowerCase())
+    ) {
+      return notify("That subcategory already exists");
+    }
+    updateList(
+      categories.map((c) =>
+        c.id === catId
+          ? { ...c, subcategories: [...c.subcategories, value] }
+          : c,
+      ),
+    );
+    setSubInputs((prev) => ({ ...prev, [catId]: "" }));
+    notify(`Subcategory "${value}" added`);
+  }
+
+  function removeSubcategory(catId: string, sub: string) {
+    updateList(
+      categories.map((c) =>
+        c.id === catId
+          ? { ...c, subcategories: c.subcategories.filter((s) => s !== sub) }
+          : c,
+      ),
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-[1200px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Catalog setup</p>
+          <h2 className="font-display text-3xl">Categories & subcategories</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Organize all shop materials. New categories appear immediately in
+            Receiving.
+          </p>
+        </div>
+        <span className="badge">{categories.length} categories</span>
+      </div>
+
+      <form
+        onSubmit={addCategory}
+        className="card mb-6 flex flex-wrap items-end gap-3 p-5"
+      >
+        <label className="field-label min-w-[240px] flex-1">
+          New category name
+          <input
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            placeholder="e.g. Electronics, Cosmetics, Bedding, Kitchen…"
+            required
+          />
+        </label>
+        <button className="primary-button">
+          <Icon name="plus" /> Add category
+        </button>
+      </form>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {categories.map((cat) => (
+          <section key={cat.id} className="card flex flex-col p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-xl text-[#0f172a]">
+                  {cat.name}
+                </h3>
+                <p className="text-xs text-[#7c847e]">
+                  {cat.subcategories.length} subcategor
+                  {cat.subcategories.length === 1 ? "y" : "ies"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => removeCategory(cat.id, cat.name)}
+                className="grid h-8 w-8 place-items-center rounded-lg text-[#94a3b8] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                aria-label={`Delete ${cat.name}`}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            </div>
+
+            <div className="mb-4 flex flex-wrap gap-2">
+              {cat.subcategories.length ? (
+                cat.subcategories.map((sub) => (
+                  <span
+                    key={sub}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1 text-xs font-medium text-[#334155]"
+                  >
+                    {sub}
+                    <button
+                      type="button"
+                      onClick={() => removeSubcategory(cat.id, sub)}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      aria-label={`Remove ${sub}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              ) : (
+                <span className="text-xs text-[#94a3b8]">
+                  No subcategories yet
+                </span>
+              )}
+            </div>
+
+            <div className="mt-auto flex gap-2 border-t border-[#f1f5f9] pt-4">
+              <input
+                className="flex-1 rounded-xl border border-[#dce1d9] bg-[#fbfcfa] px-3 py-2 text-xs text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
+                value={subInputs[cat.id] || ""}
+                onChange={(e) =>
+                  setSubInputs((prev) => ({
+                    ...prev,
+                    [cat.id]: e.target.value,
+                  }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addSubcategory(cat.id);
+                  }
+                }}
+                placeholder={`Add subcategory under ${cat.name}…`}
+              />
+              <button
+                type="button"
+                onClick={() => addSubcategory(cat.id)}
+                className="secondary-button py-1.5! text-xs!"
+              >
+                <Icon name="plus" size={14} /> Add
+              </button>
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Receiving({
   data,
   role,
@@ -1852,10 +2054,12 @@ function Receiving({
   notify: (s: string) => void;
 }) {
   const { t } = useI18n();
+  const categoryList = useMemo(() => loadCategories(), []);
   const initial = {
     merchantId: data.merchants[0]?.id || "",
     name: "",
-    category: "Dresses",
+    category: categoryList[0]?.name || "General",
+    subcategory: "",
     type: "variant",
     size: "",
     color: "",
@@ -1869,15 +2073,21 @@ function Receiving({
   const [label, setLabel] = useState<typeof form | null>(null);
   const update = (key: string, value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
+  const activeSubcategories =
+    categoryList.find((c) => c.name === form.category)?.subcategories || [];
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!form.name || !form.cost || !form.price)
       return notify("Add a name, buying cost, and selling price");
     setSaving(true);
     try {
+      const combinedCategory = form.subcategory
+        ? `${form.category} / ${form.subcategory}`
+        : form.category;
       const next = await request("/receiving", role, {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, category: combinedCategory }),
       });
       onData(next);
       setLabel(form);
@@ -1965,21 +2175,41 @@ function Receiving({
               Category
               <select
                 value={form.category}
-                onChange={(e) => update("category", e.target.value)}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    category: e.target.value,
+                    subcategory: "",
+                  }))
+                }
               >
-                {[
-                  "Dresses",
-                  "Shoes",
-                  "Pants",
-                  "Home",
-                  "Frames",
-                  "Accessories",
-                ].map((c) => (
-                  <option key={c}>{c}</option>
+                {categoryList.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
             </label>
             <label className="field-label">
+              Subcategory
+              <select
+                value={form.subcategory}
+                onChange={(e) => update("subcategory", e.target.value)}
+                disabled={!activeSubcategories.length}
+              >
+                <option value="">
+                  {activeSubcategories.length
+                    ? "None / General"
+                    : "No subcategories"}
+                </option>
+                {activeSubcategories.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label md:col-span-2">
               Tracking
               <select
                 value={form.type}
@@ -2122,7 +2352,7 @@ function Receiving({
             {label && (
               <div className="label-preview">
                 <div className="text-[10px] uppercase tracking-widest">
-                  Debre Mewi
+                  Mewi General Trading LLC
                 </div>
                 <strong>{label.name}</strong>
                 <span>
@@ -2183,7 +2413,7 @@ function BarcodeSvg({ value }: { value: string }) {
         height: 64,
         displayValue: true,
         fontSize: 13,
-        margin: 8,
+        margin: 1,
         background: "#ffffff",
       });
     } catch {
@@ -2212,6 +2442,13 @@ function Inventory({
   const [labelQty, setLabelQty] = useState("1");
   const [editing, setEditing] = useState<Product | null>(null);
   const [newPrice, setNewPrice] = useState("");
+  const [restocking, setRestocking] = useState<Product | null>(null);
+  const [restockForm, setRestockForm] = useState({
+    merchantId: "",
+    quantity: "1",
+    cost: "",
+    price: "",
+  });
   const [saving, setSaving] = useState(false);
 
   const selected = data.products.find((p) => p.id === selectedId) || null;
@@ -2226,6 +2463,49 @@ function Inventory({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+
+  function openRestock(product: Product) {
+    setRestocking(product);
+    setRestockForm({
+      merchantId: product.merchantId || data.merchants[0]?.id || "",
+      quantity: "1",
+      cost: product.cost != null ? String(product.cost) : "",
+      price: String(product.price),
+    });
+  }
+
+  async function submitRestock(event: FormEvent) {
+    event.preventDefault();
+    if (!restocking) return;
+    if (!restockForm.quantity || !restockForm.cost || !restockForm.price) {
+      return notify("Enter quantity, buying cost, and selling price");
+    }
+    setSaving(true);
+    try {
+      const next = await request("/receiving", role, {
+        method: "POST",
+        body: JSON.stringify({
+          merchantId: restockForm.merchantId,
+          name: restocking.name,
+          category: restocking.category,
+          type: restocking.type,
+          size: restocking.size || "",
+          color: restocking.color || "",
+          barcode: restocking.barcode,
+          quantity: restockForm.quantity,
+          cost: restockForm.cost,
+          price: restockForm.price,
+        }),
+      });
+      onData(next);
+      notify(`Added ${restockForm.quantity} × ${restocking.name} to stock`);
+      setRestocking(null);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function updatePrice(event: FormEvent) {
     event.preventDefault();
@@ -2266,6 +2546,183 @@ function Inventory({
     }
   }
 
+  const editPriceModal = editing && (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={updatePrice}
+        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <p className="eyebrow">Price update</p>
+        <h3 className="font-display text-2xl">Change selling price</h3>
+        <p className="mt-2 text-sm text-[#64748b]">{editing.name}</p>
+        <div className="my-5 grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-[#f8fafc] p-4">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+              Current price
+            </p>
+            <p className="mt-1 font-semibold">
+              <Money value={editing.price} />
+            </p>
+          </div>
+          <label className="field-label">
+            New price
+            <input
+              autoFocus
+              type="number"
+              min=".01"
+              step=".01"
+              value={newPrice}
+              onChange={(event) => setNewPrice(event.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
+          Your name, the previous price, and the new price will be saved to
+          activity history.
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditing(null)}
+            className="secondary-button flex-1 justify-center"
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            className="primary-button flex-1 justify-center"
+          >
+            {saving ? "Saving…" : "Update price"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  const restockModal = restocking && (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={submitRestock}
+        className="my-6 w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <div className="mb-5 flex items-start justify-between">
+          <div>
+            <p className="eyebrow">Restock inventory</p>
+            <h3 className="font-display text-2xl">{restocking.name}</h3>
+            <p className="mt-1 text-xs text-[#64748b]">
+              Current stock: {restocking.quantity} · Barcode{" "}
+              {restocking.barcode}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRestocking(null)}
+            className="icon-button text-lg"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <label className="field-label">
+            Supplier / Merchant
+            <select
+              value={restockForm.merchantId}
+              onChange={(e) =>
+                setRestockForm({ ...restockForm, merchantId: e.target.value })
+              }
+            >
+              {data.merchants.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field-label">
+            Quantity to add
+            <input
+              autoFocus
+              type="number"
+              min="1"
+              required
+              value={restockForm.quantity}
+              onChange={(e) =>
+                setRestockForm({ ...restockForm, quantity: e.target.value })
+              }
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="field-label">
+              Buying cost
+              <input
+                type="number"
+                min="0"
+                step=".01"
+                required
+                value={restockForm.cost}
+                onChange={(e) =>
+                  setRestockForm({ ...restockForm, cost: e.target.value })
+                }
+                placeholder="0.00"
+              />
+            </label>
+            <label className="field-label">
+              Selling price
+              <input
+                type="number"
+                min=".01"
+                step=".01"
+                required
+                value={restockForm.price}
+                onChange={(e) =>
+                  setRestockForm({ ...restockForm, price: e.target.value })
+                }
+                placeholder="0.00"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-xl bg-[#f0fdf4] p-3 text-xs text-[#166534]">
+          New stock total will be{" "}
+          <strong>
+            {restocking.quantity +
+              Math.max(0, Number(restockForm.quantity) || 0)}{" "}
+            units
+          </strong>
+          .
+        </div>
+
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setRestocking(null)}
+            className="secondary-button flex-1 justify-center"
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            className="primary-button flex-1 justify-center"
+          >
+            {saving ? (
+              "Restocking…"
+            ) : (
+              <>
+                <Icon name="plus" /> Add stock
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
   // --- PRODUCT DETAIL VIEW ---
   if (selected) {
     const supplier = data.merchants.find((m) => m.id === selected.merchantId);
@@ -2300,7 +2757,15 @@ function Inventory({
             Back to inventory
           </button>
           <div className="flex flex-wrap gap-2">
-            {role === "owner" && (
+            {role !== "cashier" && (
+              <button
+                onClick={() => openRestock(selected)}
+                className="primary-button"
+              >
+                <Icon name="plus" /> Restock item
+              </button>
+            )}
+            {role !== "cashier" && (
               <button
                 onClick={() => {
                   setEditing(selected);
@@ -2313,7 +2778,7 @@ function Inventory({
             )}
             <button
               onClick={() => handlePrintLabels(selected)}
-              className="primary-button"
+              className="secondary-button"
             >
               <Icon name="printer" /> Print labels
             </button>
@@ -2330,7 +2795,9 @@ function Inventory({
                 : "Tracking: Simple quantity"}
             </p>
           </div>
-          {selected.quantity <= selected.lowAt ? (
+          {selected.quantity === 0 ? (
+            <span className="badge danger">Out of stock</span>
+          ) : selected.quantity <= selected.lowAt ? (
             <span className="badge danger">Low stock</span>
           ) : (
             <span className="badge success">Healthy stock</span>
@@ -2361,7 +2828,7 @@ function Inventory({
                     </span>
                   </p>
                 </div>
-                {role === "owner" && selected.cost != null && (
+                {role !== "cashier" && selected.cost != null && (
                   <>
                     <div className="rounded-2xl bg-[#f8fafc] p-4">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
@@ -2391,7 +2858,7 @@ function Inventory({
                   label="Total retail value in stock"
                   value={<Money value={selected.price * selected.quantity} />}
                 />
-                {role === "owner" && selected.cost != null && (
+                {role !== "cashier" && selected.cost != null && (
                   <Summary
                     label="Total cost value in stock"
                     value={<Money value={selected.cost * selected.quantity} />}
@@ -2453,9 +2920,7 @@ function Inventory({
               </p>
 
               <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white p-5 text-center">
-                <div className="text-[10px] font-bold uppercase tracking-[.2em] text-[#64748b]">
-                  Debre Mewi
-                </div>
+                <div className="text-[10px] font-bold uppercase tracking-[.2em] text-[#64748b]"></div>
                 <div className="mt-1 text-sm font-bold text-[#0f172a]">
                   {selected.name}
                 </div>
@@ -2536,59 +3001,8 @@ function Inventory({
           </div>
         </div>
 
-        {editing && (
-          <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
-            <form
-              onSubmit={updatePrice}
-              className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
-            >
-              <p className="eyebrow">Owner approval</p>
-              <h3 className="font-display text-2xl">Change selling price</h3>
-              <p className="mt-2 text-sm text-[#64748b]">{editing.name}</p>
-              <div className="my-5 grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-[#f8fafc] p-4">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
-                    Current price
-                  </p>
-                  <p className="mt-1 font-semibold">
-                    <Money value={editing.price} />
-                  </p>
-                </div>
-                <label className="field-label">
-                  New price
-                  <input
-                    autoFocus
-                    type="number"
-                    min=".01"
-                    step=".01"
-                    value={newPrice}
-                    onChange={(event) => setNewPrice(event.target.value)}
-                    required
-                  />
-                </label>
-              </div>
-              <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
-                Your name, the previous price, and the new price will be saved
-                to activity history.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditing(null)}
-                  className="secondary-button flex-1 justify-center"
-                >
-                  Cancel
-                </button>
-                <button
-                  disabled={saving}
-                  className="primary-button flex-1 justify-center"
-                >
-                  {saving ? "Saving…" : "Update price"}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+        {editPriceModal}
+        {restockModal}
       </div>
     );
   }
@@ -2642,6 +3056,7 @@ function Inventory({
                 <th>In stock</th>
                 <th>Retail</th>
                 <th>Status</th>
+                {role !== "cashier" && <th />}
               </tr>
             </thead>
             <tbody>
@@ -2674,7 +3089,7 @@ function Inventory({
                       <span>
                         <Money value={p.price} />
                       </span>
-                      {role === "owner" && (
+                      {role !== "cashier" && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -2689,12 +3104,27 @@ function Inventory({
                     </div>
                   </td>
                   <td>
-                    {p.quantity <= p.lowAt ? (
+                    {p.quantity === 0 ? (
+                      <span className="badge danger">Out of stock</span>
+                    ) : p.quantity <= p.lowAt ? (
                       <span className="badge danger">Low stock</span>
                     ) : (
                       <span className="badge success">Healthy</span>
                     )}
                   </td>
+                  {role !== "cashier" && (
+                    <td className="text-right">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRestock(p);
+                        }}
+                        className="rounded-lg bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] font-semibold text-[#166534] hover:bg-[#dcfce7]"
+                      >
+                        + Restock
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -2706,59 +3136,8 @@ function Inventory({
           )}
         </div>
       </div>
-      {editing && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={updatePrice}
-            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
-          >
-            <p className="eyebrow">Owner approval</p>
-            <h3 className="font-display text-2xl">Change selling price</h3>
-            <p className="mt-2 text-sm text-[#64748b]">{editing.name}</p>
-            <div className="my-5 grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-[#f8fafc] p-4">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
-                  Current price
-                </p>
-                <p className="mt-1 font-semibold">
-                  <Money value={editing.price} />
-                </p>
-              </div>
-              <label className="field-label">
-                New price
-                <input
-                  autoFocus
-                  type="number"
-                  min=".01"
-                  step=".01"
-                  value={newPrice}
-                  onChange={(event) => setNewPrice(event.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            <p className="mb-5 text-[11px] leading-relaxed text-[#64748b]">
-              Your name, the previous price, and the new price will be saved to
-              activity history.
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="secondary-button flex-1 justify-center"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={saving}
-                className="primary-button flex-1 justify-center"
-              >
-                {saving ? "Saving…" : "Update price"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {editPriceModal}
+      {restockModal}
     </div>
   );
 }
@@ -2809,7 +3188,7 @@ function Cashier({
 
   function downloadDayExcel() {
     if (!salesForDate.length) return notify("No sales found for that date");
-    exportSalesToExcel(salesForDate, reportDate, role === "owner");
+    exportSalesToExcel(salesForDate, reportDate, role !== "cashier");
     notify(`Exported ${salesForDate.length} sales to Excel (.csv)`);
   }
 
@@ -3513,9 +3892,9 @@ function Expenses({
         notes: "",
       });
       notify(
-        role === "owner"
+        role !== "cashier"
           ? `${result.expense.description} recorded`
-          : "Expense submitted for owner approval",
+          : "Expense submitted for approval",
       );
     } catch (error) {
       notify((error as Error).message);
@@ -3602,9 +3981,9 @@ function Expenses({
           label="Awaiting approval"
           value={`${pendingCount}`}
           note={
-            role === "owner"
-              ? "Review manager submissions"
-              : "Submitted to owner"
+            role !== "cashier"
+              ? "Review pending submissions"
+              : "Submitted for approval"
           }
           icon="bell"
           warning={pendingCount > 0}
@@ -3653,7 +4032,7 @@ function Expenses({
                 <th>Recorded by</th>
                 <th>Status</th>
                 <th className="text-right">Amount</th>
-                {role === "owner" && <th />}
+                {role !== "cashier" && <th />}
               </tr>
             </thead>
             <tbody>
@@ -3696,7 +4075,7 @@ function Expenses({
                   <td className="text-right font-semibold">
                     <Money value={expense.amount} />
                   </td>
-                  {role === "owner" && (
+                  {role !== "cashier" && (
                     <td>
                       <div className="flex justify-end gap-1">
                         {expense.status === "pending" && (
@@ -3891,9 +4270,9 @@ function Expenses({
             </div>
             <div className="flex items-center justify-between gap-3 border-t border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
               <p className="hidden text-[11px] text-[#64748b] sm:block">
-                {role === "manager"
-                  ? "This will require owner approval."
-                  : "Owner entries are approved immediately."}
+                {role === "cashier"
+                  ? "This will require approval."
+                  : "Entries are approved immediately."}
               </p>
               <div className="ml-auto flex gap-2">
                 <button
@@ -4708,10 +5087,11 @@ function SessionControl({
       "Receive stock and run checkout",
     ],
     manager: [
-      "Receive stock and manage inventory",
-      "Submit shop expenses",
+      "Full access to financial reports and profit",
+      "Manage staff accounts and merchants",
+      "Approve and delete expenses",
+      "Change prices, receive stock, and manage categories",
       "Run checkout and apply manager discounts",
-      "View operational activity",
     ],
     cashier: [
       "Scan items and run checkout",
@@ -4907,7 +5287,7 @@ function StaffAccounts({
           <p className="eyebrow">{t("Owner controls")}</p>
           <h2 className="font-display text-3xl">{t("Staff accounts")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Create cashier and manager access without sharing owner financials.
+            Create cashier and manager access for your team.
           </p>
         </div>
         <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
@@ -4921,7 +5301,7 @@ function StaffAccounts({
           <div className="border-b border-[#e2e8f0] p-5 md:px-6">
             <h3 className="section-title">Your team</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              Managers can receive stock; cashiers are checkout-only.
+              Managers have full system access; cashiers are checkout-only.
             </p>
           </div>
           <div className="table-wrap">
@@ -5032,7 +5412,7 @@ function StaffAccounts({
                 }
               >
                 <option value="cashier">Cashier — checkout only</option>
-                <option value="manager">Manager — stock and checkout</option>
+                <option value="manager">Manager — full system access</option>
               </select>
             </label>
           </div>
