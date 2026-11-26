@@ -9,7 +9,7 @@ import {
 } from "react";
 import JsBarcode from "jsbarcode";
 
-import { restoreAuthSession, signOutAuth, supabaseRequest } from "./api";
+import { signOutAuth, supabaseRequest } from "./api";
 import {
   connectHardware,
   disconnectHardware,
@@ -510,23 +510,14 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
-    restoreAuthSession()
-      .then((session) => {
-        if (session) {
-          requestStaff = {
-            name: session.user.name,
-            username: session.user.username,
-          };
-          setStaff(session.user);
-          setRole(session.user.role);
-          setData(session.state);
-          setScreen(
-            session.user.role === "cashier" ? "cashier" : "dashboard",
-          );
-        }
-      })
-      .catch((e) => setToast((e as Error).message))
-      .finally(() => setCheckingAuth(false));
+    signOutAuth()
+      .catch(() => undefined)
+      .finally(() => {
+        requestStaff = { name: "Staff", username: "staff" };
+        setStaff(null);
+        setData(fallback);
+        setCheckingAuth(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -860,6 +851,14 @@ export default function App() {
               {roleProfile.initials}
               <span className="hidden sm:inline">{t("Switch account")}</span>
             </button>
+            <button
+              onClick={handleSignOut}
+              className="ml-2 grid h-10 w-10 place-items-center rounded-full border border-[#e2e8f0] bg-white text-[#dc2626] transition hover:bg-[#fef2f2] lg:hidden"
+              aria-label={t("Sign out")}
+              title={t("Sign out")}
+            >
+              <Icon name="logout" size={17} />
+            </button>
           </header>
 
           <div className="p-5 pb-24 md:p-8">
@@ -1015,7 +1014,50 @@ function LoginPage({
   }
 
   return (
-    <div className="grid min-h-screen bg-[#f8fafc] lg:grid-cols-2">
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#f8fafc] lg:grid lg:grid-cols-2">
+      {/* Mobile Header Banner */}
+      <div className="w-full bg-[#1e293b] px-5 pb-14 pt-6 text-white lg:hidden">
+        <div className="mx-auto max-w-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
+                <Icon name="trend" />
+              </div>
+              <div className="min-w-0">
+                <div className="truncate font-display text-base leading-tight">
+                  Mewi General Trading LLC
+                </div>
+                <div className="mt-0.5 text-[10px] uppercase tracking-[.18em] text-white/50">
+                  Shop management
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleLanguage}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-[11px] font-bold text-white/80"
+            >
+              <span className={language === "en" ? "text-[#22c55e]" : ""}>
+                EN
+              </span>
+              <span className="text-white/30">/</span>
+              <span className={language === "am" ? "text-[#22c55e]" : ""}>
+                አማ
+              </span>
+            </button>
+          </div>
+          <p className="mt-5 text-[11px] font-semibold uppercase tracking-[.18em] text-[#22c55e]">
+            Retail POS & Inventory
+          </p>
+          <p className="mt-1.5 text-sm leading-snug text-white/75">
+            {language === "am"
+              ? "የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::"
+              : "Sign in to open the register or manage stock."}
+          </p>
+        </div>
+      </div>
+
+      {/* Desktop Left Panel */}
       <div className="hidden flex-col justify-between bg-[#1e293b] p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
           <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
@@ -1044,11 +1086,12 @@ function LoginPage({
         <div className="text-xs text-white/40">Mewi General Trading LLC</div>
       </div>
 
-      <div className="relative flex items-center justify-center p-6">
+      {/* Sign-in Form Area */}
+      <div className="relative -mt-8 flex flex-1 flex-col items-center justify-between px-5 pb-8 lg:mt-0 lg:justify-center lg:p-6">
         <button
           type="button"
           onClick={onToggleLanguage}
-          className="absolute right-6 top-6 flex h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] hover:border-[#86efac]"
+          className="absolute right-6 top-6 hidden h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] hover:border-[#86efac] lg:flex"
         >
           <span className={language === "en" ? "text-[#16a34a]" : ""}>EN</span>
           <span className="text-[#cbd5e1]">/</span>
@@ -1057,9 +1100,9 @@ function LoginPage({
 
         <form
           onSubmit={handleSubmit}
-          className="w-full max-w-sm rounded-3xl border border-[#e2e8f0] bg-white p-8 shadow-xl"
+          className="w-full max-w-sm rounded-3xl border border-[#e2e8f0] bg-white p-6 shadow-xl sm:p-8"
         >
-          <div className="mb-7">
+          <div className="mb-6">
             <p className="eyebrow">Staff sign in</p>
             <h2 className="font-display text-3xl text-[#0f172a]">
               Welcome back
@@ -1100,6 +1143,10 @@ function LoginPage({
             {signingIn ? "Signing in…" : "Sign in"}
           </button>
         </form>
+
+        <p className="mt-6 text-center text-[11px] text-[#94a3b8] lg:hidden">
+          Mewi General Trading LLC · Dubai
+        </p>
 
         {toast && (
           <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-2xl">
