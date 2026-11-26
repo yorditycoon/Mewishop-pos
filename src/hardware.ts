@@ -36,6 +36,7 @@ export type LabelData = {
 };
 
 const storageKey = "debre-mewi-hardware";
+const DRAWER_KICK_HEX = "1B700019FA1B700119FA";
 
 export const defaultHardwareSettings: HardwareSettings = {
   receiptPrinter: "",
@@ -52,6 +53,7 @@ export const defaultHardwareSettings: HardwareSettings = {
   vatRate: 5,
   receiptFooter: "",
 };
+
 export function loadHardwareSettings(): HardwareSettings {
   try {
     return {
@@ -173,7 +175,15 @@ function escPosReceipt(
     "Thank you for shopping with us!\n",
     ...(settings.receiptFooter ? [`${settings.receiptFooter}\n`] : []),
     "\n\n\n",
-    ...(openDrawer ? ["\x1B\x70\x00\x19\xFA"] : []),
+    ...(openDrawer
+      ? [
+          {
+            type: "raw" as const,
+            format: "hex" as const,
+            data: DRAWER_KICK_HEX,
+          },
+        ]
+      : []),
     "\x1D\x56\x41\x03", // Partial cut
   ];
   return lines;
@@ -309,10 +319,10 @@ export async function openCashDrawer(settings = loadHardwareSettings()) {
   if (!settings.receiptPrinter)
     throw new Error("Choose a receipt printer in Hardware");
   await connectHardware();
-  const config = qz.configs.create(settings.receiptPrinter, {
-    encoding: "UTF-8",
-  });
-  await qz.print(config, ["\x1B\x70\x00\x19\xFA"]);
+  const config = qz.configs.create(settings.receiptPrinter);
+  await qz.print(config, [
+    { type: "raw", format: "hex", data: DRAWER_KICK_HEX },
+  ]);
 }
 
 function zplSafe(value: string) {
@@ -342,6 +352,7 @@ ${detail ? `^FO24,${detailY}^A0N,18,18^FD${zplSafe(detail)}^FS` : ""}
 ^FO24,${priceY}^A0N,28,28^FDAED ${label.price.toFixed(2)}^FS
 ^XZ`;
 }
+
 export async function printProductLabels(
   label: LabelData,
   quantity: number,
