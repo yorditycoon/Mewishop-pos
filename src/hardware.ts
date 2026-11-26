@@ -325,20 +325,21 @@ function labelZpl(label: LabelData, settings: HardwareSettings) {
   const detail = [label.size, label.color].filter(Boolean).join(" / ");
 
   const shopY = 12;
-  const nameY = 36;
-  const detailY = 66;
-  const barcodeY = detail ? 88 : 68;
-  const priceY = barcodeY + 76;
+  const nameY = 34;
+  const detailY = 62;
+  const barcodeY = detail ? 84 : 64;
+  const priceY = barcodeY + 74;
 
   return `^XA
+^LH0,0
 ^PW${width}
 ^LL${height}
 ^CI28
-^FO16,${shopY}^A0N,20,20^FB${width - 25},1,0,C^FD${zplSafe(settings.shopName || "Mewi General Trading LLC")}^FS
-^FO16,${nameY}^A0N,26,26^FB${width - 32},1,0,C^FD${zplSafe(label.name)}^FS
-${detail ? `^FO16,${detailY}^A0N,18,18^FB${width - 32},1,0,C^FD${zplSafe(detail)}^FS` : ""}
-^FO36,${barcodeY}^BY2,2,50^BCN,50,Y,N,N^FD${zplSafe(label.barcode)}^FS
-^FO16,${priceY}^A0N,30,30^FB${width - 32},1,0,C^FDAED ${label.price.toFixed(2)}^FS
+^FO24,${shopY}^A0N,18,18^FD${zplSafe(settings.shopName || "Mewi General Trading LLC")}^FS
+^FO24,${nameY}^A0N,24,24^FD${zplSafe(label.name)}^FS
+${detail ? `^FO24,${detailY}^A0N,18,18^FD${zplSafe(detail)}^FS` : ""}
+^FO24,${barcodeY}^BY2,2,50^BCN,50,Y,N,N^FD${zplSafe(label.barcode)}^FS
+^FO24,${priceY}^A0N,28,28^FDAED ${label.price.toFixed(2)}^FS
 ^XZ`;
 }
 export async function printProductLabels(
