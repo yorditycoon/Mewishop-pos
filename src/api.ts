@@ -104,19 +104,10 @@ async function loadState(role: Role) {
     createdAt: e.created_at,
   }));
 
-  if (role === "owner") {
+  if (role === "owner" || role === "manager") {
     return { products, sales, merchants, history, staff, expenses };
   }
-  if (role === "manager") {
-    return {
-      products: products.map(({ cost: _c, ...p }) => p),
-      sales: sales.map(({ profit: _p, ...s }) => s),
-      merchants: merchants.map((m) => ({ ...m, balance: 0, paid: 0 })),
-      history,
-      staff: [],
-      expenses,
-    };
-  }
+
   return {
     products: products.map(({ cost: _c, merchantId: _m, ...p }) => p),
     sales: sales.map(({ profit: _p, ...s }) => s),
@@ -291,7 +282,7 @@ export async function supabaseRequest(
   // 4. POST /checkout
   if (path === "/checkout" && method === "POST") {
     const discount = Math.max(0, Number(body.discount) || 0);
-    if (role !== "owner" && discount > 10) {
+    if (role === "cashier" && discount > 10) {
       throw new Error("Cashier discount limit is 10%");
     }
 
@@ -362,13 +353,13 @@ export async function supabaseRequest(
 
     return {
       state: await loadState(role),
-      receipt: role === "owner" ? sale : { ...sale, profit: undefined },
+      receipt: role !== "cashier" ? sale : { ...sale, profit: undefined },
     };
   }
 
   // 5. POST /merchants
   if (path === "/merchants" && method === "POST") {
-    if (role !== "owner") throw new Error("Owner access required");
+    if (role === "cashier") throw new Error("Manager access required");
     const name = String(body.name || "").trim();
     const contact = String(body.contact || "").trim();
     const phone = String(body.phone || "").trim();
@@ -402,7 +393,7 @@ export async function supabaseRequest(
     });
 
     return {
-      state: await loadState("owner"),
+      state: await loadState(role),
       merchant: { ...merchant, paymentTerms: merchant.payment_terms },
     };
   }
@@ -418,7 +409,7 @@ export async function supabaseRequest(
     }
 
     const now = new Date().toISOString();
-    const status = role === "owner" ? "approved" : "pending";
+    const status = "approved";
     const classification =
       body.classification === "asset" ? "asset" : "operating";
     const expenseRow = {
@@ -473,7 +464,7 @@ export async function supabaseRequest(
     path.endsWith("/approve") &&
     method === "PUT"
   ) {
-    if (role !== "owner") throw new Error("Owner access required");
+    if (role === "cashier") throw new Error("Manager access required");
     const id = path.split("/")[2];
     const { data: expense } = await supabase
       .from("expenses")
@@ -492,12 +483,12 @@ export async function supabaseRequest(
       actor: actorName,
     });
 
-    return { state: await loadState("owner") };
+    return { state: await loadState(role) };
   }
 
   // 8. DELETE /expenses/:id
   if (path.startsWith("/expenses/") && method === "DELETE") {
-    if (role !== "owner") throw new Error("Owner access required");
+    if (role === "cashier") throw new Error("Manager access required");
     const id = path.split("/")[2];
     const { data: expense } = await supabase
       .from("expenses")
@@ -516,7 +507,7 @@ export async function supabaseRequest(
       actor: actorName,
     });
 
-    return { state: await loadState("owner") };
+    return { state: await loadState(role) };
   }
 
   // 9. POST /hardware-events
@@ -535,7 +526,7 @@ export async function supabaseRequest(
 
   // 10. POST /staff
   if (path === "/staff" && method === "POST") {
-    if (role !== "owner") throw new Error("Owner access required");
+    if (role === "cashier") throw new Error("Manager access required");
     const name = String(body.name || "").trim();
     const email = String(body.email || "")
       .trim()
@@ -581,7 +572,7 @@ export async function supabaseRequest(
     });
 
     return {
-      state: await loadState("owner"),
+      state: await loadState(role),
       credentials: { username: email, temporaryPin: temporaryPassword },
     };
   }
@@ -592,7 +583,7 @@ export async function supabaseRequest(
     path.endsWith("/price") &&
     method === "PUT"
   ) {
-    if (role !== "owner") throw new Error("Owner access required");
+    if (role === "cashier") throw new Error("Manager access required");
     const id = path.split("/")[2];
     const newPrice = Number(body.price);
     if (!Number.isFinite(newPrice) || newPrice <= 0) {
@@ -619,7 +610,7 @@ export async function supabaseRequest(
     });
 
     return {
-      state: await loadState("owner"),
+      state: await loadState(role),
       product: { ...product, price: newPrice },
     };
   }
