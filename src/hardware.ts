@@ -85,6 +85,26 @@ export async function disconnectHardware() {
   if (qz.websocket.isActive()) await qz.websocket.disconnect();
 }
 
+export async function autoConnectHardware() {
+  const found = await connectHardware();
+  const current = loadHardwareSettings();
+  const next: HardwareSettings = {
+    ...current,
+    receiptPrinter:
+      current.receiptPrinter ||
+      found.find((name) =>
+        /generic|text only|receipt|pos|ipr|ice|80/i.test(name),
+      ) ||
+      "",
+    labelPrinter:
+      current.labelPrinter ||
+      found.find((name) => /zebra|zd220|label/i.test(name)) ||
+      "",
+  };
+  saveHardwareSettings(next);
+  return { printers: found, settings: next };
+}
+
 function receiptLine(left: string, right = "", width = 42) {
   const safeLeft = left.slice(0, Math.max(1, width - right.length - 1));
   return `${safeLeft}${" ".repeat(Math.max(1, width - safeLeft.length - right.length))}${right}\n`;
@@ -302,24 +322,36 @@ export async function printReceipt(
   settings = loadHardwareSettings(),
   openDrawer = false,
 ) {
-  if (!settings.receiptPrinter)
+  let active = settings;
+  if (!active.receiptPrinter) {
+    const detected = await autoConnectHardware();
+    active = detected.settings;
+  } else {
+    await connectHardware();
+  }
+  if (!active.receiptPrinter)
     throw new Error("Choose a receipt printer in Hardware");
-  await connectHardware();
-  const config = qz.configs.create(settings.receiptPrinter, {
+  const config = qz.configs.create(active.receiptPrinter, {
     encoding: "UTF-8",
     copies: 1,
   });
   await qz.print(
     config,
-    escPosReceipt(receipt, settings, openDrawer && settings.autoOpenDrawer),
+    escPosReceipt(receipt, active, openDrawer && active.autoOpenDrawer),
   );
 }
 
 export async function openCashDrawer(settings = loadHardwareSettings()) {
-  if (!settings.receiptPrinter)
+  let active = settings;
+  if (!active.receiptPrinter) {
+    const detected = await autoConnectHardware();
+    active = detected.settings;
+  } else {
+    await connectHardware();
+  }
+  if (!active.receiptPrinter)
     throw new Error("Choose a receipt printer in Hardware");
-  await connectHardware();
-  const config = qz.configs.create(settings.receiptPrinter);
+  const config = qz.configs.create(active.receiptPrinter);
   await qz.print(config, [
     { type: "raw", format: "hex", data: DRAWER_KICK_HEX },
   ]);
@@ -358,13 +390,19 @@ export async function printProductLabels(
   quantity: number,
   settings = loadHardwareSettings(),
 ) {
-  if (!settings.labelPrinter)
+  let active = settings;
+  if (!active.labelPrinter) {
+    const detected = await autoConnectHardware();
+    active = detected.settings;
+  } else {
+    await connectHardware();
+  }
+  if (!active.labelPrinter)
     throw new Error("Choose a label printer in Hardware");
-  await connectHardware();
-  const config = qz.configs.create(settings.labelPrinter, {
+  const config = qz.configs.create(active.labelPrinter, {
     copies: Math.max(1, quantity),
   });
-  await qz.print(config, [labelZpl(label, settings)]);
+  await qz.print(config, [labelZpl(label, active)]);
 }
 
 function escPosDailySummary(
@@ -435,15 +473,21 @@ export async function printDailySummary(
   dateLabel: string,
   settings = loadHardwareSettings(),
 ) {
-  if (!settings.receiptPrinter) {
+  let active = settings;
+  if (!active.receiptPrinter) {
+    const detected = await autoConnectHardware();
+    active = detected.settings;
+  } else {
+    await connectHardware();
+  }
+  if (!active.receiptPrinter) {
     throw new Error("Choose a receipt printer in Hardware");
   }
-  await connectHardware();
-  const config = qz.configs.create(settings.receiptPrinter, {
+  const config = qz.configs.create(active.receiptPrinter, {
     encoding: "UTF-8",
     copies: 1,
   });
-  await qz.print(config, escPosDailySummary(sales, dateLabel, settings));
+  await qz.print(config, escPosDailySummary(sales, dateLabel, active));
 }
 
 export function printBrowserDailySummary(
