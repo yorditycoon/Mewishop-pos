@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { loadHardwareSettings } from "./hardware";
-import type { StaffPermissions } from "./api";
+import { loadHardwareSettings, printBrowserZReport } from "./hardware";
+import type { StaffPermissions, ZReport } from "./api";
 
 export type ReportProduct = {
   id: string;
@@ -71,6 +71,7 @@ export type ReportState = {
   merchants: ReportMerchant[];
   history: ReportHistory[];
   expenses: ReportExpense[];
+  zReports?: ZReport[];
 };
 
 type ReportTab = "mis" | "inventory" | "vat" | "audit" | "exports";
@@ -196,7 +197,6 @@ export default function Reports({
   const hw = loadHardwareSettings();
   const vatRate = hw.vatRate || 5;
 
-  // Previous period of equal length for Comparative P&L
   const { prevFrom, prevTo } = useMemo(() => {
     const start = new Date(`${fromDate}T00:00:00`);
     const end = new Date(`${toDate}T00:00:00`);
@@ -405,6 +405,14 @@ export default function Reports({
     return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
   }, [current.periodSales]);
 
+  const zReportsInRange = useMemo(
+    () =>
+      (data.zReports || []).filter(
+        (z) => z.reportDate >= fromDate && z.reportDate <= toDate,
+      ),
+    [data.zReports, fromDate, toDate],
+  );
+
   // --- TAB 4: AUDIT LOG ---
   const historyInRange = useMemo(
     () =>
@@ -601,6 +609,55 @@ export default function Reports({
     notify("Daily Settlements exported");
   }
 
+  function exportZReports() {
+    downloadCsv(
+      `z-reports-${fromDate}-to-${toDate}.csv`,
+      [
+        "Z-Number",
+        "Date",
+        "Closed By",
+        "First Receipt",
+        "Last Receipt",
+        "Receipts",
+        "Gross Sales (AED)",
+        "Discounts (AED)",
+        "Net Taxable (AED)",
+        "VAT Collected (AED)",
+        "Total Sales (AED)",
+        "Cash Sales (AED)",
+        "Card Sales (AED)",
+        "Opening Float (AED)",
+        "Cash Paid Out (AED)",
+        "Expected Cash (AED)",
+        "Counted Cash (AED)",
+        "Variance (AED)",
+        "Notes",
+      ],
+      zReportsInRange.map((z) => [
+        z.zNumber,
+        z.reportDate,
+        z.closedBy,
+        z.firstReceipt || "",
+        z.lastReceipt || "",
+        z.receiptCount,
+        z.grossSales.toFixed(2),
+        z.discounts.toFixed(2),
+        z.netTaxable.toFixed(2),
+        z.vatCollected.toFixed(2),
+        z.totalSales.toFixed(2),
+        z.cashSales.toFixed(2),
+        z.cardSales.toFixed(2),
+        z.openingFloat.toFixed(2),
+        z.cashPaidOut.toFixed(2),
+        z.expectedCash.toFixed(2),
+        z.countedCash.toFixed(2),
+        z.cashVariance.toFixed(2),
+        z.notes || "",
+      ]),
+    );
+    notify("Z-Reports exported");
+  }
+
   function exportAuditLog() {
     downloadCsv(
       `audit-log-${fromDate}-to-${toDate}.csv`,
@@ -733,8 +790,8 @@ export default function Reports({
           <p className="eyebrow">IFRS & Management</p>
           <h2 className="font-display text-3xl">Reports & Accountant Pack</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            IAS 1 Profit & Loss, IAS 2 Inventory Valuation, UAE VAT, Audit Log,
-            and QuickBooks/Zoho exports.
+            IAS 1 Profit & Loss, IAS 2 Inventory Valuation, UAE VAT, Z-Reports,
+            Audit Log, and QuickBooks/Zoho/Tally exports.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -762,7 +819,7 @@ export default function Reports({
           [
             { id: "mis", label: "Management & MIS (IAS 1)" },
             { id: "inventory", label: "Inventory (IAS 2)" },
-            { id: "vat", label: "UAE VAT & Settlements" },
+            { id: "vat", label: "UAE VAT & Z-Reports" },
             { id: "audit", label: "Audit Log" },
             { id: "exports", label: "Accountant Exports" },
           ] as { id: ReportTab; label: string }[]
@@ -1506,7 +1563,7 @@ export default function Reports({
         </div>
       )}
 
-      {/* TAB 3: UAE VAT & DAILY SETTLEMENTS */}
+      {/* TAB 3: UAE VAT, Z-REPORTS & DAILY SETTLEMENTS */}
       {tab === "vat" && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
@@ -1542,6 +1599,87 @@ export default function Reports({
               </p>
             </div>
           </div>
+
+          <section className="card overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] p-5">
+              <div>
+                <h3 className="section-title">Closed Z-Reports History</h3>
+                <p className="mt-0.5 text-xs text-[#64748b]">
+                  Locked end-of-day shift closeouts with cash drawer variance.
+                </p>
+              </div>
+              <button
+                onClick={exportZReports}
+                disabled={!zReportsInRange.length}
+                className="secondary-button"
+              >
+                Export Z-Reports (.csv)
+              </button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Z-Report</th>
+                    <th>Date</th>
+                    <th>Closed By</th>
+                    <th className="text-right">Receipts</th>
+                    <th className="text-right">Total Sales</th>
+                    <th className="text-right">VAT</th>
+                    <th className="text-right">Counted Cash</th>
+                    <th className="text-right">Variance</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {zReportsInRange.map((z) => (
+                    <tr key={z.id}>
+                      <td className="font-mono font-semibold">{z.zNumber}</td>
+                      <td>{z.reportDate}</td>
+                      <td className="text-xs">{z.closedBy}</td>
+                      <td className="text-right">{z.receiptCount}</td>
+                      <td className="text-right font-semibold">
+                        {aed(z.totalSales)}
+                      </td>
+                      <td className="text-right text-xs">
+                        {aed(z.vatCollected)}
+                      </td>
+                      <td className="text-right">{aed(z.countedCash)}</td>
+                      <td
+                        className={`text-right text-xs font-semibold ${
+                          z.cashVariance === 0
+                            ? "text-[#15803d]"
+                            : "text-[#dc2626]"
+                        }`}
+                      >
+                        {aed(z.cashVariance)}
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => printBrowserZReport(z)}
+                          className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold hover:bg-[#f8fafc]"
+                        >
+                          Print
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!zReportsInRange.length && (
+                    <tr>
+                      <td
+                        colSpan={9}
+                        className="p-8 text-center text-xs text-[#94a3b8]"
+                      >
+                        No Z-Reports closed in this date range. Use Close day
+                        (Z-Report) in Point of sale.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
           <section className="card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] p-5">
@@ -1663,7 +1801,7 @@ export default function Reports({
                     <td>
                       <span
                         className={`badge ${
-                          h.type === "Receiving"
+                          h.type === "Receiving" || h.type === "Z-Report"
                             ? "success"
                             : h.type === "Price" || h.type === "Approval"
                               ? "purple"
@@ -1705,12 +1843,12 @@ export default function Reports({
         </section>
       )}
 
-      {/* TAB 5: ACCOUNTANT EXPORT PACK (QUICKBOOKS / ZOHO READY) */}
+      {/* TAB 5: ACCOUNTANT EXPORT PACK */}
       {tab === "exports" && (
         <div className="space-y-5">
           <div className="rounded-2xl border border-[#bbf7d0] bg-[#f0fdf4] p-4 text-xs leading-relaxed text-[#166534]">
-            <strong>QuickBooks Online / Zoho Books Ready:</strong> All files
-            below export clean UTF-8 CSVs for{" "}
+            <strong>QuickBooks / Zoho / Tally Ready:</strong> All files below
+            export clean UTF-8 CSVs for{" "}
             <strong>
               {fromDate} to {toDate}
             </strong>
@@ -1727,23 +1865,28 @@ export default function Reports({
                 action: exportSalesJournal,
               },
               {
-                title: "2. Itemized Expenses & Fixed Assets Ledger",
+                title: "2. End-of-Day Z-Reports Register",
+                desc: "All closed Z-Reports with sequential Z-numbers, invoice ranges, VAT collected, expected vs. counted cash, and variance.",
+                action: exportZReports,
+              },
+              {
+                title: "3. Itemized Expenses & Fixed Assets Ledger",
                 desc: "All approved operating expenses and capitalized asset purchases (IAS 16) with date, category, merchant, payment method, and receipt number.",
                 action: exportExpensesLedger,
               },
               {
-                title: "3. Closing Inventory Valuation (IAS 2)",
+                title: "4. Closing Inventory Valuation (IAS 2)",
                 desc: "Complete SKU list with quantity on hand, unit cost, total cost value, retail value, and blank physical count/variance columns.",
                 action: exportInventoryValuation,
               },
               {
-                title: "4. Supplier Purchases & Payables List",
+                title: "5. Supplier Purchases & Payables List",
                 desc: "Accounts Payable summary by merchant showing payment terms, total paid, and outstanding balances.",
                 action: exportSupplierPayables,
               },
               {
-                title: "5. Complete Compliance Audit Trail",
-                desc: "Read-only audit log of every sale, price change, stock delivery, expense approval/deletion, manual drawer open, and staff login.",
+                title: "6. Complete Compliance Audit Trail",
+                desc: "Read-only audit log of every sale, Z-Report closeout, price change, stock delivery, expense approval/deletion, and staff login.",
                 action: exportAuditLog,
               },
             ].map((pack) => (

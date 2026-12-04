@@ -1,4 +1,5 @@
 import qz from "qz-tray";
+import type { ZReport } from "./api";
 
 export type HardwareSettings = {
   receiptPrinter: string;
@@ -24,6 +25,10 @@ export type ReceiptData = {
   subtotal: number;
   discount: number;
   total: number;
+  vatAmount?: number;
+  customerName?: string;
+  customerAddress?: string;
+  customerTrn?: string;
   items: { name: string; quantity: number; price: number }[];
 };
 
@@ -52,6 +57,7 @@ export const defaultHardwareSettings: HardwareSettings = {
   showVat: false,
   vatRate: 5,
   receiptFooter: "",
+  
 };
 
 export function loadHardwareSettings(): HardwareSettings {
@@ -125,17 +131,26 @@ function formatReceiptDate(iso: string) {
   }).format(new Date(iso));
 }
 
+function resolveReceiptVat(receipt: ReceiptData, settings: HardwareSettings) {
+  if (!settings.showVat || settings.vatRate <= 0) return 0;
+  if (receipt.vatAmount && receipt.vatAmount > 0) return receipt.vatAmount;
+  return receipt.total - receipt.total / (1 + settings.vatRate / 100);
+}
+
 function escPosReceipt(
   receipt: ReceiptData,
   settings: HardwareSettings,
   openDrawer: boolean,
 ) {
   const discountAmount = Math.max(0, receipt.subtotal - receipt.total);
-  const vatIncluded =
-    settings.showVat && settings.vatRate > 0
-      ? receipt.total - receipt.total / (1 + settings.vatRate / 100)
-      : 0;
+  const vatIncluded = resolveReceiptVat(receipt, settings);
+  const taxableExVat = receipt.total - vatIncluded;
   const totalUnits = receipt.items.reduce((sum, i) => sum + i.quantity, 0);
+  const docTitle = settings.showVat
+    ? receipt.customerTrn
+      ? "FULL TAX INVOICE"
+      : "TAX INVOICE"
+    : "SALES RECEIPT";
 
   const lines = [
     "\x1B\x40", // Initialize printer
@@ -148,13 +163,28 @@ function escPosReceipt(
     ...(settings.shopAddress ? [`${settings.shopAddress}\n`] : []),
     ...(settings.shopPhone ? [`Tel: ${settings.shopPhone}\n`] : []),
     ...(settings.trn ? [`TRN: ${settings.trn}\n`] : []),
-    `${settings.showVat ? "TAX INVOICE" : "SALES RECEIPT"}\n`,
+    `${docTitle}\n`,
     "\x1B\x61\x00", // Left align
     "==========================================\n",
-    receiptLine("Receipt:", receipt.id),
+    receiptLine("Invoice #:", receipt.id),
     receiptLine("Date:", formatReceiptDate(receipt.at)),
     receiptLine("Cashier:", receipt.cashier),
     receiptLine("Payment:", receipt.method),
+    ...(receipt.customerName || receipt.customerTrn
+      ? [
+          "------------------------------------------\n",
+          "BILL TO (CUSTOMER):\n",
+          ...(receipt.customerName
+            ? [`${receipt.customerName.slice(0, 42)}\n`]
+            : []),
+          ...(receipt.customerAddress
+            ? [`${receipt.customerAddress.slice(0, 42)}\n`]
+            : []),
+          ...(receipt.customerTrn
+            ? [`Customer TRN: ${receipt.customerTrn}\n`]
+            : []),
+        ]
+      : []),
     "------------------------------------------\n",
     receiptLine("ITEM", "TOTAL"),
     "------------------------------------------\n",
@@ -178,6 +208,7 @@ function escPosReceipt(
       : []),
     ...(settings.showVat
       ? [
+          receiptLine("Taxable (Ex-VAT):", printerMoney(taxableExVat)),
           receiptLine(
             `VAT (${settings.vatRate}% incl.):`,
             printerMoney(vatIncluded),
@@ -220,11 +251,14 @@ export function printBrowserReceipt(
   }
 
   const discountAmount = Math.max(0, receipt.subtotal - receipt.total);
-  const vatIncluded =
-    settings.showVat && settings.vatRate > 0
-      ? receipt.total - receipt.total / (1 + settings.vatRate / 100)
-      : 0;
+  const vatIncluded = resolveReceiptVat(receipt, settings);
+  const taxableExVat = receipt.total - vatIncluded;
   const totalUnits = receipt.items.reduce((sum, i) => sum + i.quantity, 0);
+  const docTitle = settings.showVat
+    ? receipt.customerTrn
+      ? "FULL TAX INVOICE"
+      : "TAX INVOICE"
+    : "SALES RECEIPT";
 
   const itemsHtml = receipt.items
     .map(
@@ -243,7 +277,7 @@ export function printBrowserReceipt(
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Receipt ${receipt.id}</title>
+  <title>Invoice ${receipt.id}</title>
   <style>
     @page { size: 80mm auto; margin: 0; }
     * { box-sizing: border-box; }
@@ -276,13 +310,24 @@ export function printBrowserReceipt(
     ${settings.shopAddress ? `<div>${settings.shopAddress}</div>` : ""}
     ${settings.shopPhone ? `<div>Tel: ${settings.shopPhone}</div>` : ""}
     ${settings.trn ? `<div>TRN: ${settings.trn}</div>` : ""}
-    <div class="title">${settings.showVat ? "TAX INVOICE" : "SALES RECEIPT"}</div>
+    <div class="title">${docTitle}</div>
   </div>
   <div class="double"></div>
-  <div class="row"><span>Receipt:</span><span>${receipt.id}</span></div>
+  <div class="row"><span>Invoice #:</span><span>${receipt.id}</span></div>
   <div class="row"><span>Date:</span><span>${formatReceiptDate(receipt.at)}</span></div>
   <div class="row"><span>Cashier:</span><span>${receipt.cashier}</span></div>
   <div class="row"><span>Payment:</span><span>${receipt.method}</span></div>
+  ${
+    receipt.customerName || receipt.customerTrn
+      ? `<div class="line"></div>
+         <div class="muted">
+           <div><strong>BILL TO:</strong></div>
+           ${receipt.customerName ? `<div>${receipt.customerName}</div>` : ""}
+           ${receipt.customerAddress ? `<div>${receipt.customerAddress}</div>` : ""}
+           ${receipt.customerTrn ? `<div><strong>Customer TRN:</strong> ${receipt.customerTrn}</div>` : ""}
+         </div>`
+      : ""
+  }
   <div class="line"></div>
   ${itemsHtml}
   <div class="line"></div>
@@ -295,7 +340,8 @@ export function printBrowserReceipt(
   }
   ${
     settings.showVat
-      ? `<div class="row"><span>VAT (${settings.vatRate}% incl.):</span><span class="amt">AED ${vatIncluded.toFixed(2)}</span></div>`
+      ? `<div class="row"><span>Taxable (Ex-VAT):</span><span class="amt">AED ${taxableExVat.toFixed(2)}</span></div>
+         <div class="row"><span>VAT (${settings.vatRate}% incl.):</span><span class="amt">AED ${vatIncluded.toFixed(2)}</span></div>`
       : ""
   }
   <div class="double"></div>
@@ -432,7 +478,7 @@ function escPosDailySummary(
     `${settings.shopName || "DEBRE MEWI"}\n`,
     "\x1D\x21\x00",
     "\x1B\x45\x00",
-    "DAILY SALES SUMMARY\n",
+    "X-REPORT / DAILY SUMMARY\n",
     `${dateLabel}\n`,
     "\x1B\x61\x00",
     "==========================================\n",
@@ -555,7 +601,7 @@ export function printBrowserDailySummary(
 <body>
   <div class="center">
     <div class="shop">${settings.shopName || "DEBRE MEWI"}</div>
-    <div class="title">DAILY SALES SUMMARY</div>
+    <div class="title">X-REPORT / DAILY SUMMARY</div>
     <div>${dateLabel}</div>
   </div>
   <div class="double"></div>
@@ -573,6 +619,207 @@ export function printBrowserDailySummary(
   <div class="row"><strong>RECEIPT / TIME</strong><strong>AMOUNT</strong></div>
   <div class="line"></div>
   ${rowsHtml || '<div class="center">No sales recorded</div>'}
+  <script>
+    window.onload = function () {
+      window.focus();
+      window.print();
+      setTimeout(function () { window.close(); }, 300);
+    };
+  </script>
+</body>
+</html>`);
+  win.document.close();
+}
+
+function escPosZReport(report: ZReport, settings: HardwareSettings) {
+  const varianceLabel =
+    report.cashVariance === 0
+      ? "Variance (Balanced):"
+      : report.cashVariance > 0
+        ? "Variance (OVER):"
+        : "Variance (SHORT):";
+
+  return [
+    "\x1B\x40",
+    "\x1B\x61\x01",
+    "\x1B\x45\x01",
+    "\x1D\x21\x11",
+    `${settings.shopName || "MEWI GENERAL TRADING"}\n`,
+    "\x1D\x21\x00",
+    "\x1B\x45\x00",
+    ...(settings.shopAddress ? [`${settings.shopAddress}\n`] : []),
+    ...(settings.trn ? [`TRN: ${settings.trn}\n`] : []),
+    "\x1B\x45\x01",
+    "Z-REPORT (END OF DAY)\n",
+    `${report.zNumber} · ${report.reportDate}\n`,
+    "\x1B\x45\x00",
+    "\x1B\x61\x00",
+    "==========================================\n",
+    receiptLine("Register:", report.registerId),
+    receiptLine("Closed by:", report.closedBy),
+    receiptLine("Closed at:", formatReceiptDate(report.closedAt)),
+    receiptLine("Receipts:", `${report.receiptCount}`),
+    ...(report.firstReceipt && report.lastReceipt
+      ? [
+          receiptLine(
+            "Invoice range:",
+            `${report.firstReceipt} - ${report.lastReceipt}`,
+          ),
+        ]
+      : []),
+    "------------------------------------------\n",
+    "SALES & VAT SUMMARY\n",
+    receiptLine("Gross sales:", printerMoney(report.grossSales)),
+    receiptLine("Discounts:", printerMoney(-report.discounts)),
+    receiptLine("Net taxable (Ex-VAT):", printerMoney(report.netTaxable)),
+    receiptLine(
+      `Output VAT (${settings.vatRate || 5}%):`,
+      printerMoney(report.vatCollected),
+    ),
+    "==========================================\n",
+    "\x1B\x45\x01",
+    receiptLine("TOTAL SALES (INCL VAT):", printerMoney(report.totalSales)),
+    "\x1B\x45\x00",
+    "==========================================\n",
+    "PAYMENT BREAKDOWN\n",
+    receiptLine("Cash sales:", printerMoney(report.cashSales)),
+    receiptLine("Card (Bank settlement):", printerMoney(report.cardSales)),
+    "------------------------------------------\n",
+    "CASH DRAWER RECONCILIATION\n",
+    receiptLine("Opening float:", printerMoney(report.openingFloat)),
+    receiptLine("+ Cash sales:", printerMoney(report.cashSales)),
+    ...(report.cashPaidOut > 0
+      ? [receiptLine("- Cash paid out:", printerMoney(-report.cashPaidOut))]
+      : []),
+    receiptLine("Expected cash:", printerMoney(report.expectedCash)),
+    receiptLine("Counted cash:", printerMoney(report.countedCash)),
+    "\x1B\x45\x01",
+    receiptLine(varianceLabel, printerMoney(report.cashVariance)),
+    "\x1B\x45\x00",
+    ...(report.notes
+      ? [
+          "------------------------------------------\n",
+          `Notes: ${report.notes}\n`,
+        ]
+      : []),
+    "==========================================\n\n",
+    "Manager Sign-off: ________________________\n\n\n",
+    "\x1D\x56\x41\x03",
+  ];
+}
+
+export async function printZReport(
+  report: ZReport,
+  settings = loadHardwareSettings(),
+) {
+  let active = settings;
+  if (!active.receiptPrinter) {
+    const detected = await autoConnectHardware();
+    active = detected.settings;
+  } else {
+    await connectHardware();
+  }
+  if (!active.receiptPrinter) {
+    throw new Error("Choose a receipt printer in Hardware");
+  }
+  const config = qz.configs.create(active.receiptPrinter, {
+    encoding: "UTF-8",
+    copies: 1,
+  });
+  await qz.print(config, escPosZReport(report, active));
+}
+
+export function printBrowserZReport(
+  report: ZReport,
+  settings = loadHardwareSettings(),
+) {
+  const win = window.open("", "_blank", "width=380,height=740");
+  if (!win) {
+    window.print();
+    return;
+  }
+
+  const varianceLabel =
+    report.cashVariance === 0
+      ? "Variance (Balanced):"
+      : report.cashVariance > 0
+        ? "Variance (OVER):"
+        : "Variance (SHORT):";
+
+  win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Z-Report ${report.zNumber} - ${report.reportDate}</title>
+  <style>
+    @page { size: 80mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    body {
+      width: 76mm;
+      margin: 0 auto;
+      padding: 6mm 3mm;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 12px;
+      color: #000;
+      line-height: 1.45;
+    }
+    .center { text-align: center; }
+    .shop { font-size: 17px; font-weight: 700; letter-spacing: 1px; }
+    .title { font-weight: 700; margin-top: 4px; }
+    .sec { font-weight: 700; font-size: 11px; margin-bottom: 3px; }
+    .line { border-top: 1px dashed #000; margin: 8px 0; }
+    .double { border-top: 2px solid #000; margin: 8px 0; }
+    .row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+    .amt { white-space: nowrap; }
+    .total { font-size: 14px; font-weight: 700; }
+    .sig { margin-top: 22px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="center">
+    <div class="shop">${settings.shopName || "MEWI GENERAL TRADING LLC"}</div>
+    ${settings.shopAddress ? `<div>${settings.shopAddress}</div>` : ""}
+    ${settings.trn ? `<div>TRN: ${settings.trn}</div>` : ""}
+    <div class="title">Z-REPORT (END OF DAY)</div>
+    <div><strong>${report.zNumber}</strong> · ${report.reportDate}</div>
+  </div>
+  <div class="double"></div>
+  <div class="row"><span>Register:</span><span>${report.registerId}</span></div>
+  <div class="row"><span>Closed by:</span><span>${report.closedBy}</span></div>
+  <div class="row"><span>Closed at:</span><span>${formatReceiptDate(report.closedAt)}</span></div>
+  <div class="row"><span>Receipts:</span><span>${report.receiptCount}</span></div>
+  ${
+    report.firstReceipt && report.lastReceipt
+      ? `<div class="row"><span>Invoice range:</span><span>${report.firstReceipt} - ${report.lastReceipt}</span></div>`
+      : ""
+  }
+  <div class="line"></div>
+  <div class="sec">SALES & VAT SUMMARY</div>
+  <div class="row"><span>Gross sales:</span><span class="amt">AED ${report.grossSales.toFixed(2)}</span></div>
+  <div class="row"><span>Discounts:</span><span class="amt">-AED ${report.discounts.toFixed(2)}</span></div>
+  <div class="row"><span>Net taxable (Ex-VAT):</span><span class="amt">AED ${report.netTaxable.toFixed(2)}</span></div>
+  <div class="row"><span>Output VAT (${settings.vatRate || 5}%):</span><span class="amt">AED ${report.vatCollected.toFixed(2)}</span></div>
+  <div class="double"></div>
+  <div class="row total"><span>TOTAL SALES:</span><span class="amt">AED ${report.totalSales.toFixed(2)}</span></div>
+  <div class="double"></div>
+  <div class="sec">PAYMENT BREAKDOWN</div>
+  <div class="row"><span>Cash sales:</span><span class="amt">AED ${report.cashSales.toFixed(2)}</span></div>
+  <div class="row"><span>Card (Bank settlement):</span><span class="amt">AED ${report.cardSales.toFixed(2)}</span></div>
+  <div class="line"></div>
+  <div class="sec">CASH DRAWER RECONCILIATION</div>
+  <div class="row"><span>Opening float:</span><span class="amt">AED ${report.openingFloat.toFixed(2)}</span></div>
+  <div class="row"><span>+ Cash sales:</span><span class="amt">AED ${report.cashSales.toFixed(2)}</span></div>
+  ${
+    report.cashPaidOut > 0
+      ? `<div class="row"><span>- Cash paid out:</span><span class="amt">-AED ${report.cashPaidOut.toFixed(2)}</span></div>`
+      : ""
+  }
+  <div class="row"><span>Expected cash:</span><span class="amt">AED ${report.expectedCash.toFixed(2)}</span></div>
+  <div class="row"><span>Counted cash:</span><span class="amt">AED ${report.countedCash.toFixed(2)}</span></div>
+  <div class="row total"><span>${varianceLabel}</span><span class="amt">${report.cashVariance < 0 ? "-" : ""}AED ${Math.abs(report.cashVariance).toFixed(2)}</span></div>
+  ${report.notes ? `<div class="line"></div><div class="row"><span>Notes: ${report.notes}</span></div>` : ""}
+  <div class="double"></div>
+  <div class="sig">Manager Sign-off: _______________________</div>
   <script>
     window.onload = function () {
       window.focus();

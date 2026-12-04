@@ -25,6 +25,31 @@ export const ALL_SCREENS = [
   "hardware",
 ];
 
+export type ZReport = {
+  id: string;
+  zNumber: string;
+  reportDate: string;
+  closedAt: string;
+  closedBy: string;
+  registerId: string;
+  firstReceipt?: string;
+  lastReceipt?: string;
+  receiptCount: number;
+  grossSales: number;
+  discounts: number;
+  netTaxable: number;
+  vatCollected: number;
+  totalSales: number;
+  cashSales: number;
+  cardSales: number;
+  openingFloat: number;
+  cashPaidOut: number;
+  expectedCash: number;
+  countedCash: number;
+  cashVariance: number;
+  notes?: string;
+};
+
 export function defaultPermissionsForRole(role: Role): StaffPermissions {
   if (role === "owner" || role === "manager") {
     return {
@@ -88,6 +113,7 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     historyRes,
     staffRes,
     expensesRes,
+    zReportsRes,
   ] = await Promise.all([
     supabase.from("products").select("*"),
     supabase.from("sales").select("*").order("at", { ascending: false }),
@@ -98,6 +124,10 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
       .from("expenses")
       .select("*")
       .order("created_at", { ascending: false }),
+    supabase
+      .from("z_reports")
+      .select("*")
+      .order("closed_at", { ascending: false }),
   ]);
 
   if (productsRes.error) throw new Error(productsRes.error.message);
@@ -106,6 +136,32 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
   if (historyRes.error) throw new Error(historyRes.error.message);
   if (staffRes.error) throw new Error(staffRes.error.message);
   if (expensesRes.error) throw new Error(expensesRes.error.message);
+  if (zReportsRes.error) throw new Error(zReportsRes.error.message);
+
+  const zReports: ZReport[] = (zReportsRes.data || []).map((z) => ({
+    id: z.id,
+    zNumber: z.z_number,
+    reportDate: z.report_date,
+    closedAt: z.closed_at,
+    closedBy: z.closed_by,
+    registerId: z.register_id || "Register 01",
+    firstReceipt: z.first_receipt || undefined,
+    lastReceipt: z.last_receipt || undefined,
+    receiptCount: Number(z.receipt_count || 0),
+    grossSales: Number(z.gross_sales || 0),
+    discounts: Number(z.discounts || 0),
+    netTaxable: Number(z.net_taxable || 0),
+    vatCollected: Number(z.vat_collected || 0),
+    totalSales: Number(z.total_sales || 0),
+    cashSales: Number(z.cash_sales || 0),
+    cardSales: Number(z.card_sales || 0),
+    openingFloat: Number(z.opening_float || 0),
+    cashPaidOut: Number(z.cash_paid_out || 0),
+    expectedCash: Number(z.expected_cash || 0),
+    countedCash: Number(z.counted_cash || 0),
+    cashVariance: Number(z.cash_variance || 0),
+    notes: z.notes || undefined,
+  }));
 
   const products = (productsRes.data || []).map((p) => ({
     id: p.id,
@@ -131,6 +187,10 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     discount: Number(s.discount),
     total: Number(s.total),
     profit: perms.viewFinancials ? Number(s.profit) : undefined,
+    vatAmount: Number(s.vat_amount || 0),
+    customerName: s.customer_name || undefined,
+    customerAddress: s.customer_address || undefined,
+    customerTrn: s.customer_trn || undefined,
     items: s.items || [],
   }));
 
@@ -139,6 +199,7 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     name: m.name,
     contact: m.contact,
     phone: m.phone,
+    trn: m.trn || "",
     address: m.address || "",
     paymentTerms: m.payment_terms || "Due on receipt",
     notes: m.notes || "",
@@ -204,6 +265,10 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
       perms.screens.includes("dashboard") ||
       perms.screens.includes("reports")
         ? expenses
+        : [],
+    zReports:
+      perms.screens.includes("cashier") || perms.screens.includes("reports")
+        ? zReports
         : [],
   };
 }
@@ -370,14 +435,20 @@ export async function supabaseRequest(
       if (m?.name) merchantName = m.name;
     }
 
+    const invoiceNumber = String(body.invoiceNumber || "").trim();
+    const inputVatRate = Math.max(0, Number(body.vatRate) || 0);
+    const netCost = quantity * Number(body.cost);
+    const inputVatAmount =
+      Math.round(netCost * (inputVatRate / 100) * 100) / 100;
+
     await supabase.from("history").insert({
       id: `h${Date.now()}`,
       at: new Date().toISOString(),
       type: "Receiving",
-      title: `${merchantName} delivery`,
-      detail: `${quantity} × ${body.name} added`,
+      title: `${merchantName} delivery${invoiceNumber ? ` · Inv ${invoiceNumber}` : ""}`,
+      detail: `${quantity} × ${body.name} added${inputVatRate > 0 ? ` (incl. ${inputVatRate}% VAT: AED ${inputVatAmount.toFixed(2)})` : ""}`,
       actor: actorName,
-      amount: quantity * Number(body.cost),
+      amount: netCost + inputVatAmount,
     });
 
     return loadState(role, perms);
@@ -385,9 +456,21 @@ export async function supabaseRequest(
 
   // 4. POST /checkout
   if (path === "/checkout" && method === "POST") {
+    if (!perms.screens.includes("cashier")) {
+      throw new Error("Point of sale access required");
+    }
+
     const discount = Math.max(0, Number(body.discount) || 0);
     if (!perms.highDiscount && discount > 10) {
       throw new Error("Your account discount limit is 10%");
+    }
+
+    const customerName = String(body.customerName || "").trim() || null;
+    const customerAddress = String(body.customerAddress || "").trim() || null;
+    const customerTrn =
+      String(body.customerTrn || "").replace(/\D/g, "") || null;
+    if (customerTrn && customerTrn.length !== 15) {
+      throw new Error("UAE Customer TRN must be exactly 15 digits");
     }
 
     const items: {
@@ -427,18 +510,28 @@ export async function supabaseRequest(
     }
 
     const total = Math.round(subtotal * (1 - discount / 100) * 100) / 100;
-    const { count } = await supabase
-      .from("sales")
-      .select("*", { count: "exact", head: true });
+    const vatAmount = Math.max(0, Number(body.vatAmount) || 0);
+    const profit = Math.round((total - vatAmount - cost) * 100) / 100;
+
+    const { data: existingIds } = await supabase.from("sales").select("id");
+    const maxNum = (existingIds || []).reduce((max, row) => {
+      const match = /^R-(\d+)$/.exec(String(row.id || ""));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 2048);
+
     const sale = {
-      id: `R-${2049 + (count || 0)}`,
+      id: `R-${maxNum + 1}`,
       at: new Date().toISOString(),
       cashier: actorName,
       method: body.method === "Cash" ? "Cash" : "Card",
       subtotal,
       discount,
       total,
-      profit: total - cost,
+      profit,
+      vat_amount: vatAmount,
+      customer_name: customerName,
+      customer_address: customerAddress,
+      customer_trn: customerTrn,
       items,
     };
 
@@ -449,15 +542,25 @@ export async function supabaseRequest(
       id: `h${Date.now()}`,
       at: sale.at,
       type: "Sale",
-      title: `Receipt ${sale.id}`,
-      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}`,
+      title: `Receipt ${sale.id}${customerName ? ` · ${customerName}` : ""}`,
+      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}${customerTrn ? ` · TRN ${customerTrn}` : ""}`,
       actor: actorName,
       amount: total,
     });
 
+    const receiptSale = {
+      ...sale,
+      vatAmount,
+      customerName: customerName || undefined,
+      customerAddress: customerAddress || undefined,
+      customerTrn: customerTrn || undefined,
+    };
+
     return {
       state: await loadState(role, perms),
-      receipt: perms.viewFinancials ? sale : { ...sale, profit: undefined },
+      receipt: perms.viewFinancials
+        ? receiptSale
+        : { ...receiptSale, profit: undefined },
     };
   }
 
@@ -469,8 +572,12 @@ export async function supabaseRequest(
     const name = String(body.name || "").trim();
     const contact = String(body.contact || "").trim();
     const phone = String(body.phone || "").trim();
+    const trn = String(body.trn || "").replace(/\D/g, "");
     if (!name || !contact || !phone) {
       throw new Error("Business name, contact person, and phone are required");
+    }
+    if (trn && trn.length !== 15) {
+      throw new Error("UAE Merchant TRN must be exactly 15 digits");
     }
 
     const merchant = {
@@ -478,6 +585,7 @@ export async function supabaseRequest(
       name,
       contact,
       phone,
+      trn: trn || null,
       address: String(body.address || "").trim(),
       payment_terms: String(body.paymentTerms || "Due on receipt").trim(),
       notes: String(body.notes || "").trim(),
@@ -493,14 +601,18 @@ export async function supabaseRequest(
       at: new Date().toISOString(),
       type: "Merchant",
       title: `${name} registered`,
-      detail: `${contact} · ${merchant.payment_terms}`,
+      detail: `${contact} · ${merchant.payment_terms}${trn ? ` · TRN ${trn}` : ""}`,
       actor: actorName,
       amount: merchant.balance || null,
     });
 
     return {
       state: await loadState(role, perms),
-      merchant: { ...merchant, paymentTerms: merchant.payment_terms },
+      merchant: {
+        ...merchant,
+        trn: trn || "",
+        paymentTerms: merchant.payment_terms,
+      },
     };
   }
 
@@ -777,6 +889,103 @@ export async function supabaseRequest(
       state: await loadState(role, perms),
       product: { ...product, price: newPrice },
     };
+  }
+
+  // 13. POST /z-reports (Close Day & Lock Z-Report)
+  if (path === "/z-reports" && method === "POST") {
+    if (
+      !perms.screens.includes("cashier") &&
+      !perms.screens.includes("reports")
+    ) {
+      throw new Error("Cashier or Reports access required to close day");
+    }
+
+    const reportDate = String(body.reportDate || "").trim();
+    if (!reportDate) throw new Error("Report date is required");
+
+    const { data: existingZ } = await supabase
+      .from("z_reports")
+      .select("z_number");
+    const maxZ = (existingZ || []).reduce((max, row) => {
+      const match = /^Z-(\d+)$/.exec(String(row.z_number || ""));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    const zNumber = `Z-${String(maxZ + 1).padStart(4, "0")}`;
+
+    const openingFloat = Math.max(0, Number(body.openingFloat) || 0);
+    const cashPaidOut = Math.max(0, Number(body.cashPaidOut) || 0);
+    const cashSales = Math.max(0, Number(body.cashSales) || 0);
+    const cardSales = Math.max(0, Number(body.cardSales) || 0);
+    const expectedCash =
+      Math.round((openingFloat + cashSales - cashPaidOut) * 100) / 100;
+    const countedCash = Math.max(0, Number(body.countedCash) || 0);
+    const cashVariance = Math.round((countedCash - expectedCash) * 100) / 100;
+
+    const now = new Date().toISOString();
+    const row = {
+      id: `z${Date.now()}`,
+      z_number: zNumber,
+      report_date: reportDate,
+      closed_at: now,
+      closed_by: actorName,
+      register_id: "Register 01",
+      first_receipt: body.firstReceipt || null,
+      last_receipt: body.lastReceipt || null,
+      receipt_count: Math.max(0, Number(body.receiptCount) || 0),
+      gross_sales: Number(body.grossSales) || 0,
+      discounts: Number(body.discounts) || 0,
+      net_taxable: Number(body.netTaxable) || 0,
+      vat_collected: Number(body.vatCollected) || 0,
+      total_sales: Number(body.totalSales) || 0,
+      cash_sales: cashSales,
+      card_sales: cardSales,
+      opening_float: openingFloat,
+      cash_paid_out: cashPaidOut,
+      expected_cash: expectedCash,
+      counted_cash: countedCash,
+      cash_variance: cashVariance,
+      notes: String(body.notes || "").trim() || null,
+    };
+
+    const { error } = await supabase.from("z_reports").insert(row);
+    if (error) throw new Error(error.message);
+
+    await supabase.from("history").insert({
+      id: `h${Date.now()}`,
+      at: now,
+      type: "Z-Report",
+      title: `${zNumber} closed (${reportDate})`,
+      detail: `${row.receipt_count} receipts · Cash AED ${cashSales.toFixed(2)} · Card AED ${cardSales.toFixed(2)} · Variance AED ${cashVariance.toFixed(2)}`,
+      actor: actorName,
+      amount: row.total_sales,
+    });
+
+    const report: ZReport = {
+      id: row.id,
+      zNumber: row.z_number,
+      reportDate: row.report_date,
+      closedAt: row.closed_at,
+      closedBy: row.closed_by,
+      registerId: row.register_id,
+      firstReceipt: row.first_receipt || undefined,
+      lastReceipt: row.last_receipt || undefined,
+      receiptCount: row.receipt_count,
+      grossSales: row.gross_sales,
+      discounts: row.discounts,
+      netTaxable: row.net_taxable,
+      vatCollected: row.vat_collected,
+      totalSales: row.total_sales,
+      cashSales: row.cash_sales,
+      cardSales: row.card_sales,
+      openingFloat: row.opening_float,
+      cashPaidOut: row.cash_paid_out,
+      expectedCash: row.expected_cash,
+      countedCash: row.counted_cash,
+      cashVariance: row.cash_variance,
+      notes: row.notes || undefined,
+    };
+
+    return { state: await loadState(role, perms), report };
   }
 
   throw new Error(`Unsupported request: ${method} ${path}`);

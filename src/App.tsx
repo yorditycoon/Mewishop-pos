@@ -15,6 +15,7 @@ import {
   signOutAuth,
   supabaseRequest,
   type StaffPermissions,
+  type ZReport,
 } from "./api";
 import {
   connectHardware,
@@ -25,9 +26,11 @@ import {
   openCashDrawer,
   printBrowserDailySummary,
   printBrowserReceipt,
+  printBrowserZReport,
   printDailySummary,
   printProductLabels,
   printReceipt,
+  printZReport,
   saveHardwareSettings,
   type HardwareSettings,
 } from "./hardware";
@@ -70,6 +73,10 @@ type Sale = {
   discount: number;
   total: number;
   profit?: number;
+  vatAmount?: number;
+  customerName?: string;
+  customerAddress?: string;
+  customerTrn?: string;
   items: { productId: string; name: string; quantity: number; price: number }[];
 };
 type Merchant = {
@@ -77,6 +84,7 @@ type Merchant = {
   name: string;
   contact: string;
   phone: string;
+  trn?: string;
   address?: string;
   paymentTerms?: string;
   notes?: string;
@@ -124,6 +132,7 @@ type State = {
   history: History[];
   staff: StaffMember[];
   expenses: Expense[];
+  zReports: ZReport[];
 };
 
 type CategoryGroup = {
@@ -206,6 +215,7 @@ const fallback: State = {
   history: [],
   staff: [],
   expenses: [],
+  zReports: [],
 };
 let requestStaff = { name: "Staff", username: "staff" };
 
@@ -2156,6 +2166,8 @@ function Receiving({
   const categoryList = useMemo(() => loadCategories(), []);
   const initial = {
     merchantId: data.merchants[0]?.id || "",
+    invoiceNumber: "",
+    vatRate: "5",
     name: "",
     category: categoryList[0]?.name || "General",
     subcategory: "",
@@ -2175,6 +2187,11 @@ function Receiving({
   const activeSubcategories =
     categoryList.find((c) => c.name === form.category)?.subcategories || [];
 
+  const netCostTotal =
+    form.cost && form.quantity ? Number(form.cost) * Number(form.quantity) : 0;
+  const inputVatTotal =
+    netCostTotal > 0 ? netCostTotal * (Number(form.vatRate) / 100) : 0;
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!form.name || !form.cost || !form.price)
@@ -2193,6 +2210,8 @@ function Receiving({
       setForm({
         ...initial,
         merchantId: form.merchantId,
+        invoiceNumber: form.invoiceNumber,
+        vatRate: form.vatRate,
         barcode: `${Date.now()}`.slice(-8),
       });
       notify("Stock received and inventory updated");
@@ -2229,7 +2248,7 @@ function Receiving({
         <p className="eyebrow">{t("New delivery")}</p>
         <h2 className="font-display text-3xl">{t("Receive stock")}</h2>
         <p className="mt-2 text-sm text-[#687168]">
-          Log merchant costs, create variants, and prepare shelf labels.
+          Log merchant costs, supplier invoice numbers, VAT, and shelf labels.
         </p>
       </div>
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
@@ -2238,7 +2257,7 @@ function Receiving({
             <span>01</span>
             <div>
               <h3>{t("Delivery source")}</h3>
-              <p>Who supplied these items?</p>
+              <p>Who supplied these items and what is the tax invoice #?</p>
             </div>
           </div>
           <label className="field-label">
@@ -2250,10 +2269,31 @@ function Receiving({
               {data.merchants.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
+                  {m.trn ? ` (TRN: ${m.trn})` : ""}
                 </option>
               ))}
             </select>
           </label>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <label className="field-label">
+              Supplier Invoice #
+              <input
+                value={form.invoiceNumber}
+                onChange={(e) => update("invoiceNumber", e.target.value)}
+                placeholder="e.g. INV-2026-0412"
+              />
+            </label>
+            <label className="field-label">
+              Input VAT %
+              <select
+                value={form.vatRate}
+                onChange={(e) => update("vatRate", e.target.value)}
+              >
+                <option value="5">5% UAE VAT</option>
+                <option value="0">0% / Non-VAT supplier</option>
+              </select>
+            </label>
+          </div>
           <div className="form-section mt-8">
             <span>02</span>
             <div>
@@ -2364,7 +2404,7 @@ function Receiving({
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="field-label">
-              Buying cost
+              Buying cost (ex-VAT)
               <input
                 type="number"
                 min="0"
@@ -2375,7 +2415,7 @@ function Receiving({
               />
             </label>
             <label className="field-label">
-              Selling price
+              Selling price (incl. VAT)
               <input
                 type="number"
                 min="0"
@@ -2404,15 +2444,15 @@ function Receiving({
             <div className="mt-5 space-y-3 text-sm">
               <Summary label="Units" value={form.quantity} />
               <Summary
-                label="Stock cost"
-                value={
-                  form.cost ? (
-                    <Money value={Number(form.cost) * Number(form.quantity)} />
-                  ) : (
-                    "—"
-                  )
-                }
+                label="Stock cost (ex-VAT)"
+                value={form.cost ? <Money value={netCostTotal} /> : "—"}
               />
+              {Number(form.vatRate) > 0 && (
+                <Summary
+                  label={`Input VAT (${form.vatRate}%)`}
+                  value={form.cost ? <Money value={inputVatTotal} /> : "—"}
+                />
+              )}
               <Summary
                 label="Retail value"
                 value={
@@ -2994,6 +3034,9 @@ function Inventory({
                   <Summary label="Business name" value={supplier.name} strong />
                   <Summary label="Contact person" value={supplier.contact} />
                   <Summary label="Phone" value={supplier.phone} />
+                  {supplier.trn && (
+                    <Summary label="UAE TRN" value={supplier.trn} />
+                  )}
                   {supplier.address && (
                     <Summary label="Address" value={supplier.address} />
                   )}
@@ -3269,12 +3312,23 @@ function Cashier({
   const [method, setMethod] = useState<"Cash" | "Card">("Card");
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
+  const [showB2B, setShowB2B] = useState(false);
+  const [customerName, setCustomerName] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [customerTrn, setCustomerTrn] = useState("");
   const todayKey = (() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   })();
   const [showSalesLog, setShowSalesLog] = useState(false);
   const [reportDate, setReportDate] = useState(todayKey);
+  const [showZModal, setShowZModal] = useState(false);
+  const [openingFloat, setOpeningFloat] = useState("0");
+  const [cashPaidOut, setCashPaidOut] = useState("0");
+  const [countedCash, setCountedCash] = useState("");
+  const [zNotes, setZNotes] = useState("");
+  const [closingDay, setClosingDay] = useState(false);
+  const [activeZReport, setActiveZReport] = useState<ZReport | null>(null);
 
   const salesForDate = data.sales.filter((s) => {
     const d = new Date(s.at);
@@ -3286,7 +3340,7 @@ function Cashier({
     if (!salesForDate.length) return notify("No sales found for that date");
     try {
       await printDailySummary(salesForDate, reportDate, loadHardwareSettings());
-      notify("Daily summary sent to printer");
+      notify("X-Report sent to printer");
     } catch (error) {
       notify(`${(error as Error).message}. Opening browser print.`);
       printBrowserDailySummary(salesForDate, reportDate);
@@ -3337,6 +3391,20 @@ function Cashier({
 
   async function checkout() {
     if (!cart.length) return;
+    const hw = loadHardwareSettings();
+    const vatRate = hw.showVat && hw.vatRate > 0 ? hw.vatRate : 0;
+    const vatAmount =
+      vatRate > 0
+        ? Math.round((total - total / (1 + vatRate / 100)) * 100) / 100
+        : 0;
+
+    if (total > 10000 && (!customerName.trim() || customerTrn.length !== 15)) {
+      setShowB2B(true);
+      return notify(
+        "UAE FTA rule: Sales over AED 10,000 require Customer Name & 15-digit TRN",
+      );
+    }
+
     setPaying(true);
     try {
       const result = await request("/checkout", role, {
@@ -3348,23 +3416,30 @@ function Cashier({
           })),
           discount,
           method,
+          vatAmount,
+          customerName,
+          customerAddress,
+          customerTrn,
         }),
       });
       onData(result.state);
       setReceipt(result.receipt);
       setCart([]);
       setDiscount(0);
-      const hardware = loadHardwareSettings();
-      if (hardware.receiptPrinter) {
+      setCustomerName("");
+      setCustomerAddress("");
+      setCustomerTrn("");
+      setShowB2B(false);
+      if (hw.receiptPrinter) {
         try {
           let printed = false;
           let drawerOpened = false;
-          if (hardware.autoPrintReceipt) {
-            await printReceipt(result.receipt, hardware, method === "Cash");
+          if (hw.autoPrintReceipt) {
+            await printReceipt(result.receipt, hw, method === "Cash");
             printed = true;
-            drawerOpened = method === "Cash" && hardware.autoOpenDrawer;
-          } else if (method === "Cash" && hardware.autoOpenDrawer) {
-            await openCashDrawer(hardware);
+            drawerOpened = method === "Cash" && hw.autoOpenDrawer;
+          } else if (method === "Cash" && hw.autoOpenDrawer) {
+            await openCashDrawer(hw);
             drawerOpened = true;
           }
           notify(
@@ -3429,7 +3504,7 @@ function Cashier({
             onClick={() => setShowSalesLog(true)}
             className="secondary-button"
           >
-            <Icon name="printer" /> Recent sales & daily report
+            <Icon name="printer" /> X/Z Reports & daily sales
           </button>
         </div>
         <form onSubmit={scan} className="relative mb-5">
@@ -3640,6 +3715,41 @@ function Cashier({
               <Icon name="card" /> Card
             </button>
           </div>
+          <div className="mb-3">
+            <button
+              type="button"
+              onClick={() => setShowB2B((v) => !v)}
+              className="text-xs font-semibold text-[#15803d] hover:underline"
+            >
+              {showB2B ? "− Hide" : "+ Add"} B2B Customer / TRN (Full Tax
+              Invoice)
+            </button>
+            {showB2B && (
+              <div className="mt-2 space-y-2 rounded-xl border border-[#e2e8f0] bg-white p-3">
+                <input
+                  className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 text-xs"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Customer / Company Name"
+                />
+                <input
+                  className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 text-xs"
+                  value={customerAddress}
+                  onChange={(e) => setCustomerAddress(e.target.value)}
+                  placeholder="Customer Address (optional)"
+                />
+                <input
+                  className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 font-mono text-xs"
+                  maxLength={15}
+                  value={customerTrn}
+                  onChange={(e) =>
+                    setCustomerTrn(e.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="Customer 15-digit TRN"
+                />
+              </div>
+            )}
+          </div>
           <button
             disabled={!cart.length || paying}
             onClick={checkout}
@@ -3663,10 +3773,11 @@ function Cashier({
               <div>
                 <p className="eyebrow">Register 01</p>
                 <h3 className="font-display text-2xl">
-                  Recent sales & daily report
+                  Daily sales, X-Report & Z-Report
                 </h3>
                 <p className="mt-1 text-xs text-[#64748b]">
-                  Reprint any bill, print the day's summary, or export to Excel.
+                  Reprint any bill, print a mid-day X-Report, or close the day
+                  with a Z-Report.
                 </p>
               </div>
               <button
@@ -3696,14 +3807,31 @@ function Cashier({
                   onClick={printDayBill}
                   className="secondary-button"
                 >
-                  <Icon name="printer" /> Print day bill
+                  <Icon name="printer" /> X-Report
                 </button>
                 <button
                   type="button"
                   onClick={downloadDayExcel}
+                  className="secondary-button"
+                >
+                  <Icon name="box" /> Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cashSales = salesForDate
+                      .filter((s) => s.method === "Cash")
+                      .reduce((sum, s) => sum + s.total, 0);
+                    const expected =
+                      (Number(openingFloat) || 0) +
+                      cashSales -
+                      (Number(cashPaidOut) || 0);
+                    setCountedCash(expected.toFixed(2));
+                    setShowZModal(true);
+                  }}
                   className="primary-button"
                 >
-                  <Icon name="box" /> Export Excel
+                  Close day (Z-Report)
                 </button>
               </div>
             </div>
@@ -3766,13 +3894,303 @@ function Cashier({
         </div>
       )}
 
+      {showZModal &&
+        (() => {
+          const hw = loadHardwareSettings();
+          const vatRate = hw.showVat && hw.vatRate > 0 ? hw.vatRate : 0;
+          const grossSales = salesForDate.reduce(
+            (sum, s) => sum + s.subtotal,
+            0,
+          );
+          const totalSales = salesForDate.reduce((sum, s) => sum + s.total, 0);
+          const discounts = Math.max(0, grossSales - totalSales);
+          const vatCollected =
+            vatRate > 0
+              ? Math.round((totalSales - totalSales / (1 + vatRate / 100)) * 100) /
+                100
+              : 0;
+          const netTaxable =
+            Math.round((totalSales - vatCollected) * 100) / 100;
+          const cashSales = salesForDate
+            .filter((s) => s.method === "Cash")
+            .reduce((sum, s) => sum + s.total, 0);
+          const cardSales = salesForDate
+            .filter((s) => s.method !== "Cash")
+            .reduce((sum, s) => sum + s.total, 0);
+          const expectedCash =
+            (Number(openingFloat) || 0) +
+            cashSales -
+            (Number(cashPaidOut) || 0);
+          const variance = (Number(countedCash) || 0) - expectedCash;
+          const orderedReceipts = [...salesForDate].sort((a, b) =>
+            a.at.localeCompare(b.at),
+          );
+
+          async function submitZReport(e: FormEvent) {
+            e.preventDefault();
+            setClosingDay(true);
+            try {
+              const res = await request("/z-reports", role, {
+                method: "POST",
+                body: JSON.stringify({
+                  reportDate,
+                  firstReceipt: orderedReceipts[0]?.id || null,
+                  lastReceipt:
+                    orderedReceipts[orderedReceipts.length - 1]?.id || null,
+                  receiptCount: salesForDate.length,
+                  grossSales,
+                  discounts,
+                  netTaxable,
+                  vatCollected,
+                  totalSales,
+                  cashSales,
+                  cardSales,
+                  openingFloat: Number(openingFloat) || 0,
+                  cashPaidOut: Number(cashPaidOut) || 0,
+                  countedCash: Number(countedCash) || 0,
+                  notes: zNotes,
+                }),
+              });
+              onData(res.state);
+              setShowZModal(false);
+              setZNotes("");
+              setActiveZReport(res.report);
+              notify(`${res.report.zNumber} closed and saved`);
+              try {
+                await printZReport(res.report, hw);
+              } catch {
+                // Local printer optional; preview modal opens
+              }
+            } catch (err) {
+              notify((err as Error).message);
+            } finally {
+              setClosingDay(false);
+            }
+          }
+
+          return (
+            <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/70 p-4 backdrop-blur-sm">
+              <form
+                onSubmit={submitZReport}
+                className="my-6 w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+              >
+                <div className="mb-4 flex items-start justify-between">
+                  <div>
+                    <p className="eyebrow">End of day closeout</p>
+                    <h3 className="font-display text-2xl">
+                      Z-Report · {reportDate}
+                    </h3>
+                    <p className="mt-1 text-xs text-[#64748b]">
+                      Locks daily totals, VAT, and cash drawer count.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowZModal(false)}
+                    className="icon-button text-lg"
+                    aria-label="Close"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="mb-4 space-y-1.5 rounded-2xl bg-[#f8fafc] p-4 text-xs">
+                  <Summary label="Receipts" value={`${salesForDate.length}`} />
+                  <Summary
+                    label="Cash sales"
+                    value={<Money value={cashSales} />}
+                  />
+                  <Summary
+                    label="Card sales"
+                    value={<Money value={cardSales} />}
+                  />
+                  <Summary
+                    label="Output VAT"
+                    value={<Money value={vatCollected} />}
+                  />
+                  <Summary
+                    label="Total sales"
+                    value={<Money value={totalSales} />}
+                    strong
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="field-label">
+                    Opening float
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={openingFloat}
+                      onChange={(e) => setOpeningFloat(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-label">
+                    Cash paid out
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={cashPaidOut}
+                      onChange={(e) => setCashPaidOut(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-label col-span-2">
+                    Actual counted cash in drawer
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={countedCash}
+                      onChange={(e) => setCountedCash(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-label col-span-2">
+                    Closeout notes (optional)
+                    <input
+                      value={zNotes}
+                      onChange={(e) => setZNotes(e.target.value)}
+                      placeholder="e.g. Deposited cash to safe"
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#f0fdf4] px-3.5 py-2.5 text-xs">
+                  <span className="text-[#475569]">
+                    Expected: <strong>{moneyText(expectedCash)}</strong>
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      variance === 0
+                        ? "text-[#15803d]"
+                        : variance > 0
+                          ? "text-[#1d4ed8]"
+                          : "text-[#dc2626]"
+                    }`}
+                  >
+                    {variance === 0
+                      ? "Balanced (0.00)"
+                      : variance > 0
+                        ? `Over: +${moneyText(variance)}`
+                        : `Short: −${moneyText(Math.abs(variance))}`}
+                  </span>
+                </div>
+
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowZModal(false)}
+                    className="secondary-button flex-1 justify-center"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={closingDay}
+                    className="primary-button flex-1 justify-center"
+                  >
+                    {closingDay ? "Closing…" : "Close day & print Z"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+
+      {activeZReport && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">Official Z-Report</p>
+                <h3 className="font-display text-2xl">
+                  {activeZReport.zNumber} · {activeZReport.reportDate}
+                </h3>
+                <p className="text-xs text-[#64748b]">
+                  Closed by {activeZReport.closedBy}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveZReport(null)}
+                className="icon-button text-lg"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-2xl bg-[#f8fafc] p-4 text-xs">
+              <Summary
+                label="Receipts"
+                value={`${activeZReport.receiptCount}`}
+              />
+              <Summary
+                label="Net taxable (Ex-VAT)"
+                value={<Money value={activeZReport.netTaxable} />}
+              />
+              <Summary
+                label="Output VAT"
+                value={<Money value={activeZReport.vatCollected} />}
+              />
+              <Summary
+                label="Total sales"
+                value={<Money value={activeZReport.totalSales} />}
+                strong
+              />
+              <div className="border-t border-[#e2e8f0] pt-2" />
+              <Summary
+                label="Cash sales"
+                value={<Money value={activeZReport.cashSales} />}
+              />
+              <Summary
+                label="Card sales"
+                value={<Money value={activeZReport.cardSales} />}
+              />
+              <Summary
+                label="Expected cash"
+                value={<Money value={activeZReport.expectedCash} />}
+              />
+              <Summary
+                label="Counted cash"
+                value={<Money value={activeZReport.countedCash} />}
+              />
+              <Summary
+                label="Cash variance"
+                value={<Money value={activeZReport.cashVariance} />}
+                strong
+              />
+            </div>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => printBrowserZReport(activeZReport)}
+                className="secondary-button flex-1 justify-center"
+              >
+                <Icon name="printer" /> Print / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveZReport(null)}
+                className="primary-button flex-1 justify-center"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {receipt &&
         (() => {
           const hw = loadHardwareSettings();
           const discountAmount = Math.max(0, receipt.subtotal - receipt.total);
           const vatIncluded =
             hw.showVat && hw.vatRate > 0
-              ? receipt.total - receipt.total / (1 + hw.vatRate / 100)
+              ? receipt.vatAmount && receipt.vatAmount > 0
+                ? receipt.vatAmount
+                : receipt.total - receipt.total / (1 + hw.vatRate / 100)
               : 0;
           const totalUnits = receipt.items.reduce(
             (sum, i) => sum + i.quantity,
@@ -3810,7 +4228,11 @@ function Cashier({
                       </div>
                     )}
                     <div className="mt-1 text-[11px] font-bold tracking-widest">
-                      {hw.showVat ? "TAX INVOICE" : "SALES RECEIPT"}
+                      {hw.showVat
+                        ? receipt.customerTrn
+                          ? "FULL TAX INVOICE"
+                          : "TAX INVOICE"
+                        : "SALES RECEIPT"}
                     </div>
                   </div>
 
@@ -3818,7 +4240,7 @@ function Cashier({
 
                   <div className="space-y-0.5 text-[11px]">
                     <div className="flex justify-between">
-                      <span>Receipt:</span>
+                      <span>Invoice #:</span>
                       <span className="font-semibold">{receipt.id}</span>
                     </div>
                     <div className="flex justify-between">
@@ -3834,6 +4256,28 @@ function Cashier({
                       <span>{receipt.method}</span>
                     </div>
                   </div>
+
+                  {(receipt.customerName || receipt.customerTrn) && (
+                    <>
+                      <div className="my-2 border-t border-dashed border-[#94a3b8]" />
+                      <div className="space-y-0.5 text-[11px]">
+                        <div className="font-bold">BILL TO:</div>
+                        {receipt.customerName && (
+                          <div>{receipt.customerName}</div>
+                        )}
+                        {receipt.customerAddress && (
+                          <div className="text-[#475569]">
+                            {receipt.customerAddress}
+                          </div>
+                        )}
+                        {receipt.customerTrn && (
+                          <div className="font-semibold">
+                            Customer TRN: {receipt.customerTrn}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
 
                   <div className="my-2.5 border-t border-dashed border-[#94a3b8]" />
 
@@ -3871,10 +4315,18 @@ function Cashier({
                       </div>
                     )}
                     {hw.showVat && (
-                      <div className="flex justify-between">
-                        <span>VAT ({hw.vatRate}% incl.):</span>
-                        <span>AED {vatIncluded.toFixed(2)}</span>
-                      </div>
+                      <>
+                        <div className="flex justify-between">
+                          <span>Taxable Amount (Ex-VAT):</span>
+                          <span>
+                            AED {(receipt.total - vatIncluded).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>VAT ({hw.vatRate}% incl.):</span>
+                          <span>AED {vatIncluded.toFixed(2)}</span>
+                        </div>
+                      </>
                     )}
                   </div>
 
@@ -4423,6 +4875,7 @@ function Merchants({
     name: "",
     contact: "",
     phone: "",
+    trn: "",
     address: "",
     paymentTerms: "Due on receipt",
     balance: "",
@@ -4442,6 +4895,7 @@ function Merchants({
         name: "",
         contact: "",
         phone: "",
+        trn: "",
         address: "",
         paymentTerms: "Due on receipt",
         balance: "",
@@ -4463,7 +4917,7 @@ function Merchants({
           <p className="eyebrow">{t("Records")}</p>
           <h2 className="font-display text-3xl">{t("Merchants")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Supplier accounts, balances, and payment terms.
+            Supplier accounts, UAE TRN, balances, and payment terms.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
@@ -4493,6 +4947,11 @@ function Merchants({
               <p className="mt-1 text-xs text-[#7a827b]">
                 {m.contact} · {m.phone}
               </p>
+              {m.trn && (
+                <p className="mt-1 font-mono text-[11px] text-[#475569]">
+                  TRN: {m.trn}
+                </p>
+              )}
               {m.address && (
                 <p className="mt-2 line-clamp-1 text-xs text-[#8a918b]">
                   {m.address}
@@ -4599,7 +5058,21 @@ function Merchants({
                   onChange={(event) =>
                     setForm({ ...form, phone: event.target.value })
                   }
-                  placeholder="+1 555 0123"
+                  placeholder="+971 50 000 0000"
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                UAE TRN (15 digits, optional for non-VAT suppliers)
+                <input
+                  value={form.trn}
+                  maxLength={15}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      trn: event.target.value.replace(/\D/g, ""),
+                    })
+                  }
+                  placeholder="100XXXXXXXXXXXX"
                 />
               </label>
               <label className="field-label md:col-span-2">
@@ -4702,8 +5175,8 @@ function ActivityHistory({ data }: { data: State }) {
           <p className="eyebrow">{t("Records")}</p>
           <h2 className="font-display text-3xl">{t("Activity history")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Complete movement trail across sales, stock deliveries, expenses,
-            and staff logins.
+            Complete movement trail across sales, Z-Reports, stock deliveries,
+            expenses, and staff logins.
           </p>
         </div>
         <span className="badge">{entries.length} events</span>
@@ -4750,7 +5223,7 @@ function ActivityHistory({ data }: { data: State }) {
                   <td>
                     <span
                       className={`badge ${
-                        h.type === "Receiving"
+                        h.type === "Receiving" || h.type === "Z-Report"
                           ? "success"
                           : h.type === "Payment" || h.type === "Merchant"
                             ? "purple"
@@ -4842,7 +5315,7 @@ function HardwareSetup({
 
   function save() {
     saveHardwareSettings(settings);
-    notify("Hardware settings saved on this POS computer");
+    notify("Hardware & UAE Tax Invoice settings saved");
   }
 
   async function testReceipt() {
@@ -4914,8 +5387,8 @@ function HardwareSetup({
           <p className="eyebrow">Windows POS</p>
           <h2 className="font-display text-3xl">{t("Hardware")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Connect the Zebra ZD220, 80 mm receipt printer, scanner, and cash
-            drawer.
+            Configure UAE Tax Invoice TRN/VAT details and connect your printers,
+            scanner, and cash drawer.
           </p>
         </div>
         <div
@@ -4998,13 +5471,102 @@ function HardwareSetup({
 
         <section className="card h-fit p-5 md:p-6">
           <div className="mb-6">
-            <h3 className="section-title">Printer assignments</h3>
+            <h3 className="section-title">
+              Tax Invoice & Printer assignments
+            </h3>
             <p className="mt-1 text-xs text-[#7c847e]">
               Settings are stored locally because each register can use
               different devices.
             </p>
           </div>
           <div className="space-y-6">
+            <div className="rounded-2xl border border-[#e2e8f0] p-4">
+              <div className="mb-4 flex items-start justify-between">
+                <div>
+                  <h4 className="text-sm font-bold">
+                    UAE Tax Invoice & VAT Settings
+                  </h4>
+                  <p className="mt-1 text-[11px] text-[#64748b]">
+                    Printed on every customer receipt and used in VAT &
+                    Z-Reports
+                  </p>
+                </div>
+                <span className="badge success">UAE FTA</span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="field-label sm:col-span-2">
+                  Company Name (Legal)
+                  <input
+                    value={settings.shopName}
+                    onChange={(e) =>
+                      setSettings({ ...settings, shopName: e.target.value })
+                    }
+                    placeholder="Mewi General Trading LLC"
+                  />
+                </label>
+                <label className="field-label">
+                  Company TRN (15 digits)
+                  <input
+                    maxLength={15}
+                    value={settings.trn}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        trn: e.target.value.replace(/\D/g, ""),
+                      })
+                    }
+                    placeholder="100XXXXXXXXXXXX"
+                  />
+                </label>
+                <label className="field-label">
+                  VAT Rate (%)
+                  <input
+                    type="number"
+                    min="0"
+                    max="25"
+                    step="0.5"
+                    value={settings.vatRate}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        vatRate: Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Shop Address
+                  <input
+                    value={settings.shopAddress}
+                    onChange={(e) =>
+                      setSettings({ ...settings, shopAddress: e.target.value })
+                    }
+                    placeholder="Dubai, UAE"
+                  />
+                </label>
+                <label className="field-label">
+                  Shop Phone
+                  <input
+                    value={settings.shopPhone}
+                    onChange={(e) =>
+                      setSettings({ ...settings, shopPhone: e.target.value })
+                    }
+                    placeholder="+971 ..."
+                  />
+                </label>
+                <label className="flex items-center gap-3 rounded-xl bg-[#f8fafc] p-3 text-xs font-medium sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={settings.showVat}
+                    onChange={(e) =>
+                      setSettings({ ...settings, showVat: e.target.checked })
+                    }
+                  />
+                  Enable UAE Tax Invoice format (show 5% VAT & Taxable Amount)
+                </label>
+              </div>
+            </div>
+
             <div className="rounded-2xl border border-[#e2e8f0] p-4">
               <div className="mb-4 flex items-start justify-between">
                 <div>
