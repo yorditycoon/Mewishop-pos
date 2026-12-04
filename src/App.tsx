@@ -8,8 +8,14 @@ import {
   useState,
 } from "react";
 import JsBarcode from "jsbarcode";
-
-import { signOutAuth, supabaseRequest } from "./api";
+import Reports from "./Reports";
+import {
+  defaultPermissionsForRole,
+  normalizePermissions,
+  signOutAuth,
+  supabaseRequest,
+  type StaffPermissions,
+} from "./api";
 import {
   connectHardware,
   disconnectHardware,
@@ -36,6 +42,7 @@ type Screen =
   | "cashier"
   | "expenses"
   | "merchants"
+  | "reports"
   | "history"
   | "staff"
   | "sessions"
@@ -93,6 +100,7 @@ type StaffMember = {
   status: "active" | "invited";
   createdAt: string;
   lastActive?: string;
+  permissions?: StaffPermissions;
 };
 type Expense = {
   id: string;
@@ -206,6 +214,7 @@ const amharic: Record<string, string> = {
   Receiving: "ዕቃ መቀበያ",
   Inventory: "የዕቃ ዝርዝር",
   Categories: "ምድቦች",
+  Reports: "ሪፖርቶች",
   "Point of sale": "መሸጫ",
   "Expenses & assets": "ወጪዎች እና ንብረቶች",
   "Merchants & history": "አቅራቢዎች እና ታሪክ",
@@ -315,6 +324,12 @@ function Icon({ name, size = 19 }: { name: string; size?: number }) {
         <circle cx="8" cy="6" r="1" />
         <circle cx="16" cy="12" r="1" />
         <circle cx="10" cy="18" r="1" />
+      </>
+    ),
+    reports: (
+      <>
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6M8 13h8M8 17h5M8 9h2" />
       </>
     ),
     categories: (
@@ -481,7 +496,7 @@ function request(path: string, role: Role, options?: RequestInit) {
 export default function App() {
   const [staff, setStaff] = useState<Pick<
     StaffMember,
-    "name" | "username" | "role"
+    "name" | "username" | "role" | "permissions"
   > | null>(null);
 
   if (staff && requestStaff.name !== staff.name) {
@@ -489,6 +504,10 @@ export default function App() {
   }
 
   const [role, setRole] = useState<Role>("owner");
+  const activePermissions = useMemo(
+    () => normalizePermissions(role, staff?.permissions),
+    [role, staff?.permissions],
+  );
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [data, setData] = useState<State>(fallback);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -521,10 +540,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (role === "cashier" && !["cashier", "sessions"].includes(screen)) {
-      setScreen("cashier");
+    if (!staff) return;
+    if (role !== "owner" && !activePermissions.screens.includes(screen)) {
+      const firstAllowed =
+        (activePermissions.screens[0] as Screen) || "sessions";
+      setScreen(firstAllowed);
     }
-  }, [role, screen]);
+  }, [staff, role, activePermissions, screen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -568,16 +590,27 @@ export default function App() {
           toast={toast}
           notify={setToast}
           onLogin={(result) => {
+            const permissions = normalizePermissions(
+              result.user.role,
+              result.user.permissions,
+            );
             const session = {
               name: result.user.name,
               username: result.user.username,
               role: result.user.role,
+              permissions,
             };
             requestStaff = { name: session.name, username: session.username };
             setStaff(session);
             setRole(session.role);
             setData(result.state);
-            setScreen(session.role === "cashier" ? "cashier" : "dashboard");
+            setScreen(
+              permissions.screens.includes("dashboard")
+                ? "dashboard"
+                : permissions.screens.includes("cashier")
+                  ? "cashier"
+                  : (permissions.screens[0] as Screen) || "sessions",
+            );
             setToast(`Welcome back, ${session.name}`);
           }}
         />
@@ -593,6 +626,7 @@ export default function App() {
     { id: "cashier", label: t("Point of sale") },
     { id: "expenses", label: t("Expenses & assets") },
     { id: "merchants", label: t("Merchants") },
+    { id: "reports", label: t("Reports") },
     { id: "history", label: t("Activity history") },
     { id: "staff", label: t("Staff management") },
     { id: "sessions", label: t("Session control") },
@@ -607,10 +641,7 @@ export default function App() {
       .join(""),
   };
   const canOpen = (item: { id: Screen }) =>
-    role === "owner" ||
-    role === "manager" ||
-    item.id === "cashier" ||
-    item.id === "sessions";
+    role === "owner" || activePermissions.screens.includes(item.id);
   const notifications = [
     ...data.products
       .filter((product) => product.quantity <= product.lowAt)
@@ -881,6 +912,7 @@ export default function App() {
               <Inventory
                 data={data}
                 role={role}
+                permissions={activePermissions}
                 onData={setData}
                 notify={setToast}
               />
@@ -890,6 +922,7 @@ export default function App() {
               <Cashier
                 data={data}
                 role={role}
+                permissions={activePermissions}
                 onData={setData}
                 notify={setToast}
               />
@@ -898,6 +931,7 @@ export default function App() {
               <Expenses
                 data={data}
                 role={role}
+                permissions={activePermissions}
                 onData={setData}
                 notify={setToast}
               />
@@ -907,6 +941,13 @@ export default function App() {
                 data={data}
                 role={role}
                 onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "reports" && (
+              <Reports
+                data={data}
+                permissions={activePermissions}
                 notify={setToast}
               />
             )}
@@ -960,17 +1001,28 @@ export default function App() {
             onClose={() => setShowLogin(false)}
             notify={setToast}
             onLogin={(result) => {
+              const permissions = normalizePermissions(
+                result.user.role,
+                result.user.permissions,
+              );
               const session = {
                 name: result.user.name,
                 username: result.user.username,
                 role: result.user.role,
+                permissions,
               };
               requestStaff = { name: session.name, username: session.username };
               setStaff(session);
               setRole(session.role);
               setData(result.state);
               setShowLogin(false);
-              setScreen(session.role === "cashier" ? "cashier" : "dashboard");
+              setScreen(
+                permissions.screens.includes("dashboard")
+                  ? "dashboard"
+                  : permissions.screens.includes("cashier")
+                    ? "cashier"
+                    : (permissions.screens[0] as Screen) || "sessions",
+              );
               setToast(`Signed in as ${session.name}`);
             }}
           />
@@ -2474,15 +2526,21 @@ function BarcodeSvg({ value }: { value: string }) {
 function Inventory({
   data,
   role,
+  permissions,
   onData,
   notify,
 }: {
   data: State;
   role: Role;
+  permissions: StaffPermissions;
   onData: (data: State) => void;
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
+  const canRestock = permissions.screens.includes("receiving");
+  const canEditPrice = permissions.editPrices;
+  const canViewFinancials = permissions.viewFinancials;
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -2804,7 +2862,7 @@ function Inventory({
             Back to inventory
           </button>
           <div className="flex flex-wrap gap-2">
-            {role !== "cashier" && (
+            {canRestock && (
               <button
                 onClick={() => openRestock(selected)}
                 className="primary-button"
@@ -2812,7 +2870,7 @@ function Inventory({
                 <Icon name="plus" /> Restock item
               </button>
             )}
-            {role !== "cashier" && (
+            {canEditPrice && (
               <button
                 onClick={() => {
                   setEditing(selected);
@@ -2875,7 +2933,7 @@ function Inventory({
                     </span>
                   </p>
                 </div>
-                {role !== "cashier" && selected.cost != null && (
+                {canViewFinancials && selected.cost != null && (
                   <>
                     <div className="rounded-2xl bg-[#f8fafc] p-4">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
@@ -2905,7 +2963,7 @@ function Inventory({
                   label="Total retail value in stock"
                   value={<Money value={selected.price * selected.quantity} />}
                 />
-                {role !== "cashier" && selected.cost != null && (
+                {canViewFinancials && selected.cost != null && (
                   <Summary
                     label="Total cost value in stock"
                     value={<Money value={selected.cost * selected.quantity} />}
@@ -3103,7 +3161,7 @@ function Inventory({
                 <th>In stock</th>
                 <th>Retail</th>
                 <th>Status</th>
-                {role !== "cashier" && <th />}
+                {canRestock && <th />}
               </tr>
             </thead>
             <tbody>
@@ -3136,7 +3194,7 @@ function Inventory({
                       <span>
                         <Money value={p.price} />
                       </span>
-                      {role !== "cashier" && (
+                      {canEditPrice && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -3159,7 +3217,7 @@ function Inventory({
                       <span className="badge success">Healthy</span>
                     )}
                   </td>
-                  {role !== "cashier" && (
+                  {canRestock && (
                     <td className="text-right">
                       <button
                         onClick={(e) => {
@@ -3192,11 +3250,13 @@ function Inventory({
 function Cashier({
   data,
   role,
+  permissions,
   onData,
   notify,
 }: {
   data: State;
   role: Role;
+  permissions: StaffPermissions;
   onData: (d: State) => void;
   notify: (s: string) => void;
 }) {
@@ -3235,7 +3295,7 @@ function Cashier({
 
   function downloadDayExcel() {
     if (!salesForDate.length) return notify("No sales found for that date");
-    exportSalesToExcel(salesForDate, reportDate, role !== "cashier");
+    exportSalesToExcel(salesForDate, reportDate, permissions.viewFinancials);
     notify(`Exported ${salesForDate.length} sales to Excel (.csv)`);
   }
 
@@ -3541,7 +3601,7 @@ function Cashier({
             <div className="flex gap-1">
               {[0, 5, 10, 15].map((n) => (
                 <button
-                  disabled={role === "cashier" && n > 10}
+                  disabled={!permissions.highDiscount && n > 10}
                   onClick={() => setDiscount(n)}
                   key={n}
                   className={`discount-chip ${discount === n ? "active" : ""}`}
@@ -3844,14 +3904,15 @@ function Cashier({
                   >
                     <Icon name="printer" /> Print
                   </button>
-                  {receipt.method === "Cash" && role !== "cashier" && (
-                    <button
-                      onClick={manuallyOpenDrawer}
-                      className="secondary-button flex-1 justify-center"
-                    >
-                      <Icon name="cash" /> Open drawer
-                    </button>
-                  )}
+                  {receipt.method === "Cash" &&
+                    permissions.screens.includes("hardware") && (
+                      <button
+                        onClick={manuallyOpenDrawer}
+                        className="secondary-button flex-1 justify-center"
+                      >
+                        <Icon name="cash" /> Open drawer
+                      </button>
+                    )}
                   <button
                     onClick={() => setReceipt(null)}
                     className="primary-button flex-1 justify-center"
@@ -3870,15 +3931,18 @@ function Cashier({
 function Expenses({
   data,
   role,
+  permissions,
   onData,
   notify,
 }: {
   data: State;
   role: Role;
+  permissions: StaffPermissions;
   onData: (data: State) => void;
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
+  const canManageExpenses = permissions.manageExpenses;
   const today = new Date();
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
     today.getDate(),
@@ -3939,7 +4003,7 @@ function Expenses({
         notes: "",
       });
       notify(
-        role !== "cashier"
+        canManageExpenses
           ? `${result.expense.description} recorded`
           : "Expense submitted for approval",
       );
@@ -4028,7 +4092,7 @@ function Expenses({
           label="Awaiting approval"
           value={`${pendingCount}`}
           note={
-            role !== "cashier"
+            canManageExpenses
               ? "Review pending submissions"
               : "Submitted for approval"
           }
@@ -4079,7 +4143,7 @@ function Expenses({
                 <th>Recorded by</th>
                 <th>Status</th>
                 <th className="text-right">Amount</th>
-                {role !== "cashier" && <th />}
+                {canManageExpenses && <th />}
               </tr>
             </thead>
             <tbody>
@@ -4122,7 +4186,7 @@ function Expenses({
                   <td className="text-right font-semibold">
                     <Money value={expense.amount} />
                   </td>
-                  {role !== "cashier" && (
+                  {canManageExpenses && (
                     <td>
                       <div className="flex justify-end gap-1">
                         {expense.status === "pending" && (
@@ -4317,9 +4381,9 @@ function Expenses({
             </div>
             <div className="flex items-center justify-between gap-3 border-t border-[#e2e8f0] bg-[#f8fafc] p-4 md:px-6">
               <p className="hidden text-[11px] text-[#64748b] sm:block">
-                {role === "cashier"
-                  ? "This will require approval."
-                  : "Entries are approved immediately."}
+                {canManageExpenses
+                  ? "Entries are approved immediately."
+                  : "This will require approval."}
               </p>
               <div className="ml-auto flex gap-2">
                 <button
@@ -5289,6 +5353,108 @@ function SessionControl({
   );
 }
 
+const PERMISSION_SCREENS: { id: Screen; label: string }[] = [
+  { id: "dashboard", label: "Overview" },
+  { id: "receiving", label: "Receiving" },
+  { id: "inventory", label: "Inventory" },
+  { id: "categories", label: "Categories" },
+  { id: "cashier", label: "Point of sale" },
+  { id: "expenses", label: "Expenses & assets" },
+  { id: "merchants", label: "Merchants" },
+  { id: "reports", label: "Reports (IFRS & MIS)" },
+  { id: "history", label: "Activity history" },
+  { id: "staff", label: "Staff management" },
+  { id: "hardware", label: "Hardware" },
+];
+
+function PermissionChecklist({
+  value,
+  onChange,
+}: {
+  value: StaffPermissions;
+  onChange: (next: StaffPermissions) => void;
+}) {
+  function toggleScreen(screenId: Screen) {
+    const exists = value.screens.includes(screenId);
+    const screens = exists
+      ? value.screens.filter((s) => s !== screenId)
+      : [...value.screens, screenId];
+    onChange({
+      ...value,
+      screens: Array.from(new Set([...screens, "sessions"])),
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
+          Allowed screens
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {PERMISSION_SCREENS.map((item) => {
+            const checked = value.screens.includes(item.id);
+            return (
+              <label
+                key={item.id}
+                className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                  checked
+                    ? "border-[#86efac] bg-[#f0fdf4] text-[#166534]"
+                    : "border-[#e2e8f0] bg-[#f8fafc] text-[#475569]"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleScreen(item.id)}
+                />
+                <span className="truncate">{item.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
+          Sensitive controls
+        </p>
+        <div className="space-y-2">
+          {[
+            {
+              key: "viewFinancials" as const,
+              label: "View buying costs, profit & balances",
+            },
+            { key: "editPrices" as const, label: "Edit selling prices" },
+            {
+              key: "manageExpenses" as const,
+              label: "Approve & delete expenses",
+            },
+            {
+              key: "highDiscount" as const,
+              label: "Apply discounts over 10%",
+            },
+          ].map((ctrl) => (
+            <label
+              key={ctrl.key}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs font-medium text-[#334155]"
+            >
+              <input
+                type="checkbox"
+                checked={value[ctrl.key]}
+                onChange={(e) =>
+                  onChange({ ...value, [ctrl.key]: e.target.checked })
+                }
+              />
+              <span>{ctrl.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StaffAccounts({
   data,
   role,
@@ -5301,12 +5467,24 @@ function StaffAccounts({
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
-  const [form, setForm] = useState({ name: "", email: "", role: "cashier" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    role: "cashier" as Role,
+  });
+  const [newPerms, setNewPerms] = useState<StaffPermissions>(() =>
+    defaultPermissionsForRole("cashier"),
+  );
   const [saving, setSaving] = useState(false);
   const [credentials, setCredentials] = useState<{
     username: string;
     temporaryPin: string;
   } | null>(null);
+  const [editingMember, setEditingMember] = useState<StaffMember | null>(null);
+  const [editPerms, setEditPerms] = useState<StaffPermissions>(() =>
+    defaultPermissionsForRole("cashier"),
+  );
+  const [updatingAccess, setUpdatingAccess] = useState(false);
 
   async function createAccount(event: FormEvent) {
     event.preventDefault();
@@ -5314,16 +5492,40 @@ function StaffAccounts({
     try {
       const result = await request("/staff", role, {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, permissions: newPerms }),
       });
       onData(result.state);
       setCredentials(result.credentials);
       setForm({ name: "", email: "", role: "cashier" });
+      setNewPerms(defaultPermissionsForRole("cashier"));
       notify("Staff account created");
     } catch (error) {
       notify((error as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveMemberAccess(event: FormEvent) {
+    event.preventDefault();
+    if (!editingMember) return;
+    setUpdatingAccess(true);
+    try {
+      const result = await request(
+        `/staff/${editingMember.id}/permissions`,
+        role,
+        {
+          method: "PUT",
+          body: JSON.stringify({ permissions: editPerms }),
+        },
+      );
+      onData(result.state);
+      setEditingMember(null);
+      notify(`${editingMember.name} access updated`);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setUpdatingAccess(false);
     }
   }
 
@@ -5334,7 +5536,8 @@ function StaffAccounts({
           <p className="eyebrow">{t("Owner controls")}</p>
           <h2 className="font-display text-3xl">{t("Staff accounts")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Create cashier and manager access for your team.
+            Create accounts and customize exactly which screens and controls
+            each person can access.
           </p>
         </div>
         <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
@@ -5343,12 +5546,12 @@ function StaffAccounts({
         </div>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_390px]">
+      <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
         <section className="card overflow-hidden">
           <div className="border-b border-[#e2e8f0] p-5 md:px-6">
             <h3 className="section-title">Your team</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              Managers have full system access; cashiers are checkout-only.
+              Click Edit access on any staff member to update their permissions.
             </p>
           </div>
           <div className="table-wrap">
@@ -5357,58 +5560,79 @@ function StaffAccounts({
                 <tr>
                   <th>Team member</th>
                   <th>Role</th>
+                  <th>Access</th>
                   <th>Status</th>
-                  <th>Last active</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {data.staff.map((member) => (
-                  <tr key={member.id}>
-                    <td>
-                      <div className="flex items-center gap-3">
-                        <div className="grid h-9 w-9 place-items-center rounded-full bg-[#e2e8f0] text-xs font-bold text-[#334155]">
-                          {member.name
-                            .split(" ")
-                            .map((part) => part[0])
-                            .slice(0, 2)
-                            .join("")}
-                        </div>
-                        <div>
-                          <div className="font-semibold text-[#0f172a]">
-                            {member.name}
+                {data.staff.map((member) => {
+                  const memberPerms = normalizePermissions(
+                    member.role,
+                    member.permissions,
+                  );
+                  return (
+                    <tr key={member.id}>
+                      <td>
+                        <div className="flex items-center gap-3">
+                          <div className="grid h-9 w-9 place-items-center rounded-full bg-[#e2e8f0] text-xs font-bold text-[#334155]">
+                            {member.name
+                              .split(" ")
+                              .map((part) => part[0])
+                              .slice(0, 2)
+                              .join("")}
                           </div>
-                          <div className="text-xs text-[#8a918b]">
-                            @{member.username}
+                          <div>
+                            <div className="font-semibold text-[#0f172a]">
+                              {member.name}
+                            </div>
+                            <div className="text-xs text-[#8a918b]">
+                              @{member.username}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${member.role === "manager" ? "purple" : member.role === "owner" ? "success" : ""}`}
-                      >
-                        {member.role}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${member.status === "active" ? "text-[#15803d]" : "text-[#a16207]"}`}
-                      >
+                      </td>
+                      <td>
                         <span
-                          className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#22c55e]" : "bg-[#eab308]"}`}
-                        />
-                        {member.status === "active"
-                          ? "Active"
-                          : "Invite pending"}
-                      </span>
-                    </td>
-                    <td className="text-xs text-[#7a827b]">
-                      {member.lastActive
-                        ? dateTime(member.lastActive)
-                        : "Not signed in yet"}
-                    </td>
-                  </tr>
-                ))}
+                          className={`badge ${member.role === "manager" ? "purple" : member.role === "owner" ? "success" : ""}`}
+                        >
+                          {member.role}
+                        </span>
+                      </td>
+                      <td className="text-xs text-[#64748b]">
+                        {member.role === "owner"
+                          ? "Full access"
+                          : `${memberPerms.screens.length} screens`}
+                      </td>
+                      <td>
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${member.status === "active" ? "text-[#15803d]" : "text-[#a16207]"}`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#22c55e]" : "bg-[#eab308]"}`}
+                          />
+                          {member.status === "active"
+                            ? "Active"
+                            : "Invite pending"}
+                        </span>
+                      </td>
+                      <td className="text-right">
+                        {member.role !== "owner" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMember(member);
+                              setEditPerms(memberPerms);
+                            }}
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#86efac] hover:text-[#15803d]"
+                          >
+                            Edit access
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -5422,7 +5646,7 @@ function StaffAccounts({
             <div>
               <h3 className="section-title">{t("Create an account")}</h3>
               <p className="mt-1 text-xs text-[#7c847e]">
-                Owner access is never assigned here.
+                Pick a role preset, then customize checkboxes below.
               </p>
             </div>
           </div>
@@ -5451,17 +5675,21 @@ function StaffAccounts({
               />
             </label>
             <label className="field-label">
-              Access level
+              Role preset
               <select
                 value={form.role}
-                onChange={(event) =>
-                  setForm({ ...form, role: event.target.value })
-                }
+                onChange={(event) => {
+                  const nextRole = event.target.value as Role;
+                  setForm({ ...form, role: nextRole });
+                  setNewPerms(defaultPermissionsForRole(nextRole));
+                }}
               >
-                <option value="cashier">Cashier — checkout only</option>
-                <option value="manager">Manager — full system access</option>
+                <option value="cashier">Cashier — checkout preset</option>
+                <option value="manager">Manager — full access preset</option>
               </select>
             </label>
+
+            <PermissionChecklist value={newPerms} onChange={setNewPerms} />
           </div>
           <div className="mt-5 rounded-xl bg-[#f8fafc] p-3.5 text-[11px] leading-relaxed text-[#64748b]">
             A temporary password will be generated once. Give it directly to the
@@ -5481,6 +5709,51 @@ function StaffAccounts({
           </button>
         </form>
       </div>
+
+      {editingMember && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={saveMemberAccess}
+            className="my-6 w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-5 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">Custom access</p>
+                <h3 className="font-display text-2xl">{editingMember.name}</h3>
+                <p className="mt-1 text-xs text-[#64748b]">
+                  @{editingMember.username} · {editingMember.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="icon-button text-lg"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <PermissionChecklist value={editPerms} onChange={setEditPerms} />
+
+            <div className="mt-6 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="secondary-button flex-1 justify-center"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={updatingAccess}
+                className="primary-button flex-1 justify-center"
+              >
+                {updatingAccess ? "Saving…" : "Save access"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {credentials && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
