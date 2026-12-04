@@ -58,6 +58,8 @@ type Product = {
   type: "variant" | "quantity";
   size?: string;
   color?: string;
+  unit?: string;
+  supplierItemcode?: string;
   quantity: number;
   lowAt: number;
   cost?: number;
@@ -69,6 +71,7 @@ type Sale = {
   at: string;
   cashier: string;
   method: string;
+  emirate?: string;
   subtotal: number;
   discount: number;
   total: number;
@@ -117,8 +120,10 @@ type Expense = {
   category: string;
   merchant: string;
   amount: number;
+  vatAmount?: number;
   method: "Cash" | "Card" | "Bank transfer";
   classification: "operating" | "asset";
+  expenseType?: "direct" | "indirect" | "rent_hold" | "asset";
   receiptNumber?: string;
   notes?: string;
   status: "approved" | "pending";
@@ -140,6 +145,16 @@ type CategoryGroup = {
   name: string;
   subcategories: string[];
 };
+
+const UAE_EMIRATES = [
+  "Dubai",
+  "Abu Dhabi",
+  "Sharjah",
+  "Ajman",
+  "Umm Al Quwain",
+  "Ras Al Khaimah",
+  "Fujairah",
+];
 
 const categoriesStorageKey = "mewi-categories";
 
@@ -957,7 +972,9 @@ export default function App() {
             {screen === "reports" && (
               <Reports
                 data={data}
+                role={role}
                 permissions={activePermissions}
+                onData={setData}
                 notify={setToast}
               />
             )}
@@ -1077,7 +1094,6 @@ function LoginPage({
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#f8fafc] lg:grid lg:grid-cols-2">
-      {/* Mobile Header Banner */}
       <div className="w-full bg-[#1e293b] px-5 pb-14 pt-6 text-white lg:hidden">
         <div className="mx-auto max-w-sm">
           <div className="flex items-center justify-between gap-3">
@@ -1119,7 +1135,6 @@ function LoginPage({
         </div>
       </div>
 
-      {/* Desktop Left Panel */}
       <div className="hidden flex-col justify-between bg-[#1e293b] p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
           <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
@@ -1148,7 +1163,6 @@ function LoginPage({
         <div className="text-xs text-white/40">Mewi General Trading LLC</div>
       </div>
 
-      {/* Sign-in Form Area */}
       <div className="relative -mt-8 flex flex-1 flex-col items-center justify-between px-5 pb-8 lg:mt-0 lg:justify-center lg:p-6">
         <button
           type="button"
@@ -2174,6 +2188,8 @@ function Receiving({
     type: "variant",
     size: "",
     color: "",
+    unit: "pcs",
+    supplierItemcode: "",
     quantity: "1",
     cost: "",
     price: "",
@@ -2182,6 +2198,19 @@ function Receiving({
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [label, setLabel] = useState<typeof form | null>(null);
+  const [showQuickMerchant, setShowQuickMerchant] = useState(false);
+  const [creatingMerchant, setCreatingMerchant] = useState(false);
+  const [quickMerchant, setQuickMerchant] = useState({
+    name: "",
+    contact: "",
+    phone: "",
+    trn: "",
+    address: "",
+    paymentTerms: "Due on receipt",
+    balance: "",
+    notes: "",
+  });
+
   const update = (key: string, value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
   const activeSubcategories =
@@ -2191,6 +2220,35 @@ function Receiving({
     form.cost && form.quantity ? Number(form.cost) * Number(form.quantity) : 0;
   const inputVatTotal =
     netCostTotal > 0 ? netCostTotal * (Number(form.vatRate) / 100) : 0;
+
+  async function handleCreateQuickMerchant(e: FormEvent) {
+    e.preventDefault();
+    setCreatingMerchant(true);
+    try {
+      const res = await request("/merchants", role, {
+        method: "POST",
+        body: JSON.stringify(quickMerchant),
+      });
+      onData(res.state);
+      setForm((f) => ({ ...f, merchantId: res.merchant.id }));
+      setQuickMerchant({
+        name: "",
+        contact: "",
+        phone: "",
+        trn: "",
+        address: "",
+        paymentTerms: "Due on receipt",
+        balance: "",
+        notes: "",
+      });
+      setShowQuickMerchant(false);
+      notify(`${res.merchant.name} added and selected`);
+    } catch (err) {
+      notify((err as Error).message);
+    } finally {
+      setCreatingMerchant(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -2212,6 +2270,7 @@ function Receiving({
         merchantId: form.merchantId,
         invoiceNumber: form.invoiceNumber,
         vatRate: form.vatRate,
+        unit: form.unit,
         barcode: `${Date.now()}`.slice(-8),
       });
       notify("Stock received and inventory updated");
@@ -2248,7 +2307,7 @@ function Receiving({
         <p className="eyebrow">{t("New delivery")}</p>
         <h2 className="font-display text-3xl">{t("Receive stock")}</h2>
         <p className="mt-2 text-sm text-[#687168]">
-          Log merchant costs, supplier invoice numbers, VAT, and shelf labels.
+          Log merchant costs, units, supplier itemcodes, VAT, and shelf labels.
         </p>
       </div>
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
@@ -2260,20 +2319,30 @@ function Receiving({
               <p>Who supplied these items and what is the tax invoice #?</p>
             </div>
           </div>
-          <label className="field-label">
-            Merchant
-            <select
-              value={form.merchantId}
-              onChange={(e) => update("merchantId", e.target.value)}
+          <div className="flex items-end gap-2">
+            <label className="field-label flex-1">
+              Merchant
+              <select
+                value={form.merchantId}
+                onChange={(e) => update("merchantId", e.target.value)}
+              >
+                <option value="">Select or add merchant…</option>
+                {data.merchants.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {m.trn ? ` (TRN: ${m.trn})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowQuickMerchant(true)}
+              className="secondary-button shrink-0"
             >
-              {data.merchants.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.trn ? ` (TRN: ${m.trn})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+              <Icon name="plus" size={16} /> New merchant
+            </button>
+          </div>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="field-label">
               Supplier Invoice #
@@ -2298,7 +2367,7 @@ function Receiving({
             <span>02</span>
             <div>
               <h3>{t("Item details")}</h3>
-              <p>Describe the product and how it should be tracked.</p>
+              <p>Describe the product, unit, and how it should be tracked.</p>
             </div>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
@@ -2347,6 +2416,31 @@ function Receiving({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="field-label">
+              Unit (for Purchase Report)
+              <input
+                list="receiving-units"
+                value={form.unit}
+                onChange={(e) => update("unit", e.target.value)}
+                placeholder="pcs, 400ml, 500gram, 1kg…"
+              />
+              <datalist id="receiving-units">
+                <option value="pcs" />
+                <option value="500ml" />
+                <option value="400ml" />
+                <option value="500gram" />
+                <option value="1kg" />
+                <option value="box" />
+              </datalist>
+            </label>
+            <label className="field-label">
+              Supplier Itemcode (for Sales Report)
+              <input
+                value={form.supplierItemcode}
+                onChange={(e) => update("supplierItemcode", e.target.value)}
+                placeholder="Optional supplier code"
+              />
             </label>
             <label className="field-label md:col-span-2">
               Tracking
@@ -2404,7 +2498,7 @@ function Receiving({
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="field-label">
-              Buying cost (ex-VAT)
+              Buying cost / Rate (ex-VAT)
               <input
                 type="number"
                 min="0"
@@ -2442,7 +2536,10 @@ function Receiving({
           <div className="card p-5">
             <h3 className="section-title">{t("Delivery summary")}</h3>
             <div className="mt-5 space-y-3 text-sm">
-              <Summary label="Units" value={form.quantity} />
+              <Summary
+                label="Units"
+                value={`${form.quantity} ${form.unit || "pcs"}`}
+              />
               <Summary
                 label="Stock cost (ex-VAT)"
                 value={form.cost ? <Money value={netCostTotal} /> : "—"}
@@ -2516,6 +2613,141 @@ function Receiving({
           </div>
         </div>
       </div>
+
+      {showQuickMerchant && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleCreateQuickMerchant}
+            className="my-6 w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">Quick supplier setup</p>
+                <h3 className="font-display text-2xl">Add merchant</h3>
+                <p className="mt-1 text-xs text-[#64748b]">
+                  Saves to Merchants and selects it for this delivery.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickMerchant(false)}
+                className="icon-button text-lg"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="field-label sm:col-span-2">
+                Business / merchant name
+                <input
+                  autoFocus
+                  required
+                  value={quickMerchant.name}
+                  onChange={(e) =>
+                    setQuickMerchant({ ...quickMerchant, name: e.target.value })
+                  }
+                  placeholder="e.g. Al Noor General Trading LLC"
+                />
+              </label>
+              <label className="field-label">
+                Contact person
+                <input
+                  required
+                  value={quickMerchant.contact}
+                  onChange={(e) =>
+                    setQuickMerchant({
+                      ...quickMerchant,
+                      contact: e.target.value,
+                    })
+                  }
+                  placeholder="Full name"
+                />
+              </label>
+              <label className="field-label">
+                Phone number
+                <input
+                  required
+                  type="tel"
+                  value={quickMerchant.phone}
+                  onChange={(e) =>
+                    setQuickMerchant({
+                      ...quickMerchant,
+                      phone: e.target.value,
+                    })
+                  }
+                  placeholder="+971 50 000 0000"
+                />
+              </label>
+              <label className="field-label sm:col-span-2">
+                UAE TRN (15 digits, optional)
+                <input
+                  maxLength={15}
+                  value={quickMerchant.trn}
+                  onChange={(e) =>
+                    setQuickMerchant({
+                      ...quickMerchant,
+                      trn: e.target.value.replace(/\D/g, ""),
+                    })
+                  }
+                  placeholder="100XXXXXXXXXXXX"
+                />
+              </label>
+              <label className="field-label">
+                Payment terms
+                <select
+                  value={quickMerchant.paymentTerms}
+                  onChange={(e) =>
+                    setQuickMerchant({
+                      ...quickMerchant,
+                      paymentTerms: e.target.value,
+                    })
+                  }
+                >
+                  <option>Due on receipt</option>
+                  <option>Net 7 days</option>
+                  <option>Net 15 days</option>
+                  <option>Net 30 days</option>
+                  <option>Pay on delivery</option>
+                </select>
+              </label>
+              <label className="field-label">
+                Opening balance (AED)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={quickMerchant.balance}
+                  onChange={(e) =>
+                    setQuickMerchant({
+                      ...quickMerchant,
+                      balance: e.target.value,
+                    })
+                  }
+                  placeholder="0.00"
+                />
+              </label>
+            </div>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuickMerchant(false)}
+                className="secondary-button flex-1 justify-center"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={creatingMerchant}
+                className="primary-button flex-1 justify-center"
+              >
+                {creatingMerchant ? "Saving…" : "Save & select"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -2604,7 +2836,7 @@ function Inventory({
   const products = data.products.filter(
     (p) =>
       (filter === "All" || p.category === filter) &&
-      `${p.name} ${p.barcode} ${p.color || ""}`
+      `${p.name} ${p.barcode} ${p.color || ""} ${p.supplierItemcode || ""}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
@@ -2636,6 +2868,8 @@ function Inventory({
           type: restocking.type,
           size: restocking.size || "",
           color: restocking.color || "",
+          unit: restocking.unit || "pcs",
+          supplierItemcode: restocking.supplierItemcode || "",
           barcode: restocking.barcode,
           quantity: restockForm.quantity,
           cost: restockForm.cost,
@@ -2868,7 +3102,6 @@ function Inventory({
     </div>
   );
 
-  // --- PRODUCT DETAIL VIEW ---
   if (selected) {
     const supplier = data.merchants.find((m) => m.id === selected.merchantId);
     const productSales = data.sales.filter((sale) =>
@@ -2935,9 +3168,10 @@ function Inventory({
             <p className="eyebrow">{selected.category}</p>
             <h2 className="font-display text-3xl">{selected.name}</h2>
             <p className="mt-1 text-sm text-[#687168]">
-              {selected.type === "variant"
-                ? `Variant: ${[selected.size, selected.color].filter(Boolean).join(" · ") || "Standard"}`
-                : "Tracking: Simple quantity"}
+              Unit: {selected.unit || "pcs"}
+              {selected.supplierItemcode
+                ? ` · Supplier Itemcode: ${selected.supplierItemcode}`
+                : ""}
             </p>
           </div>
           {selected.quantity === 0 ? (
@@ -2969,7 +3203,7 @@ function Inventory({
                   <p className="mt-1 font-display text-2xl text-[#0f172a]">
                     {selected.quantity}{" "}
                     <span className="text-xs font-normal text-[#64748b]">
-                      units (alert at {selected.lowAt})
+                      {selected.unit || "pcs"} (alert at {selected.lowAt})
                     </span>
                   </p>
                 </div>
@@ -3037,19 +3271,11 @@ function Inventory({
                   {supplier.trn && (
                     <Summary label="UAE TRN" value={supplier.trn} />
                   )}
-                  {supplier.address && (
-                    <Summary label="Address" value={supplier.address} />
-                  )}
                   {supplier.paymentTerms && (
                     <Summary
                       label="Payment terms"
                       value={supplier.paymentTerms}
                     />
-                  )}
-                  {supplier.notes && (
-                    <div className="rounded-xl bg-[#f8fafc] p-3 text-xs text-[#475569]">
-                      {supplier.notes}
-                    </div>
                   )}
                 </div>
               ) : (
@@ -3068,7 +3294,6 @@ function Inventory({
               </p>
 
               <div className="rounded-2xl border border-dashed border-[#cbd5e1] bg-white p-5 text-center">
-                <div className="text-[10px] font-bold uppercase tracking-[.2em] text-[#64748b]"></div>
                 <div className="mt-1 text-sm font-bold text-[#0f172a]">
                   {selected.name}
                 </div>
@@ -3106,46 +3331,6 @@ function Inventory({
                 </button>
               </div>
             </section>
-
-            <section className="card p-6">
-              <h3 className="section-title mb-3">Recent sales</h3>
-              {productSales.length ? (
-                <div className="divide-y divide-[#f1f5f9]">
-                  {productSales.slice(0, 5).map((sale) => {
-                    const line = sale.items.find(
-                      (i) => i.productId === selected.id,
-                    );
-                    return (
-                      <div
-                        key={sale.id}
-                        className="flex items-center justify-between py-3 text-xs"
-                      >
-                        <div>
-                          <div className="font-semibold text-[#0f172a]">
-                            {sale.id} · {line?.quantity || 1} sold
-                          </div>
-                          <div className="text-[#64748b]">
-                            {dateTime(sale.at)} · {sale.cashier}
-                          </div>
-                        </div>
-                        <div className="font-semibold text-[#0f172a]">
-                          <Money
-                            value={
-                              (line?.price || selected.price) *
-                              (line?.quantity || 1)
-                            }
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-[#94a3b8]">
-                  No sales recorded for this item yet.
-                </p>
-              )}
-            </section>
           </div>
         </div>
 
@@ -3155,7 +3340,6 @@ function Inventory({
     );
   }
 
-  // --- INVENTORY LIST VIEW ---
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -3181,7 +3365,7 @@ function Inventory({
               className="search-input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, barcode, or color…"
+              placeholder="Search name, barcode, color, or supplier code…"
             />
           </div>
           <select
@@ -3199,7 +3383,7 @@ function Inventory({
             <thead>
               <tr>
                 <th>Product</th>
-                <th>Variant / tracking</th>
+                <th>Unit / Code</th>
                 <th>Barcode</th>
                 <th>In stock</th>
                 <th>Retail</th>
@@ -3221,13 +3405,12 @@ function Inventory({
                     <div className="font-semibold text-[#0f172a]">{p.name}</div>
                     <div className="text-xs text-[#8a918b]">{p.category}</div>
                   </td>
-                  <td>
-                    {p.type === "variant" ? (
-                      <span>
-                        {p.size} · {p.color}
+                  <td className="text-xs">
+                    <span>{p.unit || "pcs"}</span>
+                    {p.supplierItemcode && (
+                      <span className="ml-1.5 text-[#64748b]">
+                        · #{p.supplierItemcode}
                       </span>
-                    ) : (
-                      <span className="text-[#7a827b]">Simple quantity</span>
                     )}
                   </td>
                   <td className="font-mono text-xs">{p.barcode}</td>
@@ -3310,6 +3493,7 @@ function Cashier({
   );
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<"Cash" | "Card">("Card");
+  const [emirate, setEmirate] = useState("Dubai");
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [showB2B, setShowB2B] = useState(false);
@@ -3416,6 +3600,7 @@ function Cashier({
           })),
           discount,
           method,
+          emirate,
           vatAmount,
           customerName,
           customerAddress,
@@ -3493,19 +3678,33 @@ function Cashier({
       <section>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow">Register 01</p>
+            <p className="eyebrow">Register 01 · {emirate}</p>
             <h2 className="font-display text-3xl">{t("New sale")}</h2>
             <p className="mt-2 text-sm text-[#687168]">
               Scan a barcode or search the product list.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowSalesLog(true)}
-            className="secondary-button"
-          >
-            <Icon name="printer" /> X/Z Reports & daily sales
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={emirate}
+              onChange={(e) => setEmirate(e.target.value)}
+              className="filter-select"
+              aria-label="UAE Emirate"
+            >
+              {UAE_EMIRATES.map((em) => (
+                <option key={em} value={em}>
+                  {em} (VAT)
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setShowSalesLog(true)}
+              className="secondary-button"
+            >
+              <Icon name="printer" /> X/Z Reports & daily sales
+            </button>
+          </div>
         </div>
         <form onSubmit={scan} className="relative mb-5">
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#166534]">
@@ -3579,7 +3778,7 @@ function Cashier({
           <div>
             <h3 className="section-title">{t("Current order")}</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              {cart.reduce((n, x) => n + x.quantity, 0)} items
+              {cart.reduce((n, x) => n + x.quantity, 0)} items · {emirate}
             </p>
           </div>
           <button
@@ -3850,6 +4049,11 @@ function Cashier({
                             {s.id}
                           </span>
                           <span className="badge">{s.method}</span>
+                          {s.emirate && (
+                            <span className="text-[11px] text-[#64748b]">
+                              {s.emirate}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 text-xs text-[#64748b]">
                           {dateTime(s.at)} · {s.cashier} ·{" "}
@@ -3906,8 +4110,9 @@ function Cashier({
           const discounts = Math.max(0, grossSales - totalSales);
           const vatCollected =
             vatRate > 0
-              ? Math.round((totalSales - totalSales / (1 + vatRate / 100)) * 100) /
-                100
+              ? Math.round(
+                  (totalSales - totalSales / (1 + vatRate / 100)) * 100,
+                ) / 100
               : 0;
           const netTaxable =
             Math.round((totalSales - vatCollected) * 100) / 100;
@@ -4255,6 +4460,12 @@ function Cashier({
                       <span>Payment:</span>
                       <span>{receipt.method}</span>
                     </div>
+                    {receipt.emirate && (
+                      <div className="flex justify-between">
+                        <span>Emirate:</span>
+                        <span>{receipt.emirate}</span>
+                      </div>
+                    )}
                   </div>
 
                   {(receipt.customerName || receipt.customerTrn) && (
@@ -4405,27 +4616,34 @@ function Expenses({
   const [form, setForm] = useState({
     date: todayKey,
     description: "",
-    category: "Office supplies",
+    category: "Rent / Indirect",
     merchant: "",
     amount: "",
+    vatAmount: "0",
     method: "Card",
-    classification: "operating",
+    expenseType: "indirect" as "direct" | "indirect" | "rent_hold" | "asset",
     receiptNumber: "",
     notes: "",
   });
-  const displayed = data.expenses.filter(
-    (expense) => expense.classification === tab,
+  const displayed = data.expenses.filter((expense) =>
+    tab === "asset"
+      ? expense.classification === "asset" || expense.expenseType === "asset"
+      : expense.classification !== "asset" && expense.expenseType !== "asset",
   );
   const operatingTotal = data.expenses
     .filter(
       (expense) =>
-        expense.classification === "operating" && expense.status === "approved",
+        expense.classification === "operating" &&
+        expense.expenseType !== "asset" &&
+        expense.status === "approved",
     )
     .reduce((sum, expense) => sum + expense.amount, 0);
   const assetTotal = data.expenses
     .filter(
       (expense) =>
-        expense.classification === "asset" && expense.status === "approved",
+        (expense.classification === "asset" ||
+          expense.expenseType === "asset") &&
+        expense.status === "approved",
     )
     .reduce((sum, expense) => sum + expense.amount, 0);
   const pendingCount = data.expenses.filter(
@@ -4436,21 +4654,24 @@ function Expenses({
     event.preventDefault();
     setSaving(true);
     try {
+      const classification =
+        form.expenseType === "asset" ? "asset" : "operating";
       const result = await request("/expenses", role, {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, classification }),
       });
       onData(result.state);
       setShowForm(false);
-      setTab(result.expense.classification);
+      setTab(classification);
       setForm({
         date: todayKey,
         description: "",
         category: "Office supplies",
         merchant: "",
         amount: "",
+        vatAmount: "0",
         method: "Card",
-        classification: "operating",
+        expenseType: "indirect",
         receiptNumber: "",
         notes: "",
       });
@@ -4491,7 +4712,7 @@ function Expenses({
   }
 
   const categories =
-    form.classification === "asset"
+    form.expenseType === "asset"
       ? [
           "Shop equipment",
           "Furniture",
@@ -4500,16 +4721,25 @@ function Expenses({
           "Vehicles",
           "Other",
         ]
-      : [
-          "Office supplies",
-          "Utilities",
-          "Rent",
-          "Repairs & maintenance",
-          "Staff expenses",
-          "Marketing",
-          "Transport",
-          "Other",
-        ];
+      : form.expenseType === "rent_hold"
+        ? ["Rent Hold / Prepaid Rent"]
+        : form.expenseType === "direct"
+          ? [
+              "Freight inward",
+              "Customs & clearance",
+              "Direct packaging",
+              "Other direct",
+            ]
+          : [
+              "Rent",
+              "Utilities",
+              "Office supplies",
+              "Repairs & maintenance",
+              "Staff expenses",
+              "Marketing",
+              "Transport",
+              "Other",
+            ];
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -4518,8 +4748,8 @@ function Expenses({
           <p className="eyebrow">{t("Shop spending")}</p>
           <h2 className="font-display text-3xl">{t("Expenses & assets")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Track operating costs separately from long-term equipment and
-            furniture.
+            Separate Direct expenses, Indirect expenses, Rent Hold, and Fixed
+            Assets for your accountant.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
@@ -4531,7 +4761,7 @@ function Expenses({
         <Metric
           label="Operating expenses"
           value={<Money value={operatingTotal} />}
-          note="Approved shop costs"
+          note="Direct, Indirect & Rent Hold"
           icon="expenses"
         />
         <Metric
@@ -4558,7 +4788,7 @@ function Expenses({
           onClick={() => setTab("operating")}
           className={`tab-button ${tab === "operating" ? "active" : ""}`}
         >
-          Operating expenses
+          Operating & Rent Hold
         </button>
         <button
           onClick={() => setTab("asset")}
@@ -4578,7 +4808,7 @@ function Expenses({
             </h3>
             <p className="mt-1 text-xs text-[#7c847e]">
               {tab === "operating"
-                ? "Recurring and consumable business costs"
+                ? "Direct, indirect, and rent hold entries"
                 : "Furniture, computers, printers, and durable equipment"}
             </p>
           </div>
@@ -4589,10 +4819,10 @@ function Expenses({
             <thead>
               <tr>
                 <th>{tab === "asset" ? "Asset" : "Expense"}</th>
+                <th>Type</th>
                 <th>Date</th>
                 <th>Category</th>
                 <th>Merchant / payment</th>
-                <th>Recorded by</th>
                 <th>Status</th>
                 <th className="text-right">Amount</th>
                 {canManageExpenses && <th />}
@@ -4612,13 +4842,22 @@ function Expenses({
                     </div>
                   </td>
                   <td>
+                    <span className="badge">
+                      {expense.expenseType === "direct"
+                        ? "Direct"
+                        : expense.expenseType === "rent_hold"
+                          ? "Rent Hold"
+                          : expense.expenseType === "asset"
+                            ? "Asset"
+                            : "Indirect"}
+                    </span>
+                  </td>
+                  <td>
                     {new Intl.DateTimeFormat("en-US", {
                       dateStyle: "medium",
                     }).format(new Date(`${expense.date}T00:00:00`))}
                   </td>
-                  <td>
-                    <span className="badge">{expense.category}</span>
-                  </td>
+                  <td>{expense.category}</td>
                   <td>
                     <div className="font-medium">
                       {expense.merchant || "No merchant"}
@@ -4627,7 +4866,6 @@ function Expenses({
                       {expense.method}
                     </div>
                   </td>
-                  <td>{expense.createdBy}</td>
                   <td>
                     <span
                       className={`badge ${expense.status === "approved" ? "success" : "purple"}`}
@@ -4707,26 +4945,44 @@ function Expenses({
             </div>
             <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
               <label className="field-label md:col-span-2">
-                Purchase type
+                Accounting classification (Direct / Indirect / Rent Hold /
+                Asset)
                 <select
-                  value={form.classification}
+                  value={form.expenseType}
                   onChange={(event) => {
-                    const classification = event.target.value;
+                    const expenseType = event.target.value as
+                      | "direct"
+                      | "indirect"
+                      | "rent_hold"
+                      | "asset";
                     setForm({
                       ...form,
-                      classification,
+                      expenseType,
                       category:
-                        classification === "asset"
+                        expenseType === "asset"
                           ? "Shop equipment"
-                          : "Office supplies",
+                          : expenseType === "rent_hold"
+                            ? "Rent Hold / Prepaid Rent"
+                            : expenseType === "direct"
+                              ? "Freight inward"
+                              : "Rent",
                     });
                   }}
                 >
-                  <option value="operating">
-                    Operating expense — supplies, rent, utilities
+                  <option value="indirect">
+                    Indirect Expense — rent, utilities, admin, supplies (below
+                    Gross Profit)
+                  </option>
+                  <option value="direct">
+                    Direct Expense — freight, customs, direct handling (in Cost
+                    of Sales)
+                  </option>
+                  <option value="rent_hold">
+                    Rent Hold / Prepaid Rent — held on Balance Sheet until
+                    released
                   </option>
                   <option value="asset">
-                    Asset purchase — furniture, PC, equipment
+                    Fixed Asset — furniture, PC, shop equipment (Balance Sheet)
                   </option>
                 </select>
               </label>
@@ -4739,7 +4995,7 @@ function Expenses({
                   onChange={(event) =>
                     setForm({ ...form, description: event.target.value })
                   }
-                  placeholder="e.g. Receipt printer paper"
+                  placeholder="e.g. Q1 Rent Cheque / DEWA / Shipping"
                 />
               </label>
               <label className="field-label">
@@ -4783,7 +5039,7 @@ function Expenses({
                 </datalist>
               </label>
               <label className="field-label">
-                Amount
+                Amount (AED)
                 <input
                   type="number"
                   min=".01"
@@ -4792,6 +5048,19 @@ function Expenses({
                   value={form.amount}
                   onChange={(event) =>
                     setForm({ ...form, amount: event.target.value })
+                  }
+                  placeholder="0.00"
+                />
+              </label>
+              <label className="field-label">
+                Input VAT included (AED)
+                <input
+                  type="number"
+                  min="0"
+                  step=".01"
+                  value={form.vatAmount}
+                  onChange={(event) =>
+                    setForm({ ...form, vatAmount: event.target.value })
                   }
                   placeholder="0.00"
                 />
@@ -4809,7 +5078,7 @@ function Expenses({
                   <option>Bank transfer</option>
                 </select>
               </label>
-              <label className="field-label">
+              <label className="field-label md:col-span-2">
                 Receipt or invoice number
                 <input
                   value={form.receiptNumber}
@@ -4817,17 +5086,6 @@ function Expenses({
                     setForm({ ...form, receiptNumber: event.target.value })
                   }
                   placeholder="Optional"
-                />
-              </label>
-              <label className="field-label md:col-span-2">
-                Notes
-                <textarea
-                  className="min-h-20 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
-                  value={form.notes}
-                  onChange={(event) =>
-                    setForm({ ...form, notes: event.target.value })
-                  }
-                  placeholder="Condition, assigned location, or other details…"
                 />
               </label>
             </div>
@@ -5471,9 +5729,7 @@ function HardwareSetup({
 
         <section className="card h-fit p-5 md:p-6">
           <div className="mb-6">
-            <h3 className="section-title">
-              Tax Invoice & Printer assignments
-            </h3>
+            <h3 className="section-title">Tax Invoice & Printer assignments</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
               Settings are stored locally because each register can use
               different devices.
