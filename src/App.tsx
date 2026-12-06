@@ -2053,14 +2053,13 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-[1200px]">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-[1250px]">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Catalog setup</p>
           <h2 className="font-display text-3xl">Categories & subcategories</h2>
-          <p className="mt-2 text-sm text-[#687168]">
-            Organize all shop materials. New categories appear immediately in
-            Receiving.
+          <p className="mt-1 text-sm text-[#687168]">
+            Manage categories and subcategories in one structured table.
           </p>
         </div>
         <span className="badge">{categories.length} categories</span>
@@ -2068,14 +2067,14 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
 
       <form
         onSubmit={addCategory}
-        className="card mb-6 flex flex-wrap items-end gap-3 p-5"
+        className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-[#e2e8f0] bg-white p-4"
       >
         <label className="field-label min-w-[240px] flex-1">
           New category name
           <input
             value={newCategory}
             onChange={(e) => setNewCategory(e.target.value)}
-            placeholder="e.g. Electronics, Cosmetics, Bedding, Kitchen…"
+            placeholder="e.g. Cosmetics, Bedding, Kitchen…"
             required
           />
         </label>
@@ -2084,82 +2083,88 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
         </button>
       </form>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {categories.map((cat) => (
-          <section key={cat.id} className="card flex flex-col p-5">
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-xl text-[#0f172a]">
-                  {cat.name}
-                </h3>
-                <p className="text-xs text-[#7c847e]">
-                  {cat.subcategories.length} subcategor
-                  {cat.subcategories.length === 1 ? "y" : "ies"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => removeCategory(cat.id, cat.name)}
-                className="grid h-8 w-8 place-items-center rounded-lg text-[#94a3b8] hover:bg-[#fef2f2] hover:text-[#dc2626]"
-                aria-label={`Delete ${cat.name}`}
-              >
-                <Icon name="trash" size={15} />
-              </button>
-            </div>
-
-            <div className="mb-4 flex flex-wrap gap-2">
-              {cat.subcategories.length ? (
-                cat.subcategories.map((sub) => (
-                  <span
-                    key={sub}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1 text-xs font-medium text-[#334155]"
-                  >
-                    {sub}
+      <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Subcategories</th>
+                <th className="w-72">Add subcategory</th>
+                <th className="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((cat) => (
+                <tr key={cat.id}>
+                  <td className="font-semibold text-[#0f172a]">{cat.name}</td>
+                  <td>
+                    <div className="flex flex-wrap gap-1.5">
+                      {cat.subcategories.length ? (
+                        cat.subcategories.map((sub) => (
+                          <span
+                            key={sub}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-2 py-0.5 text-xs text-[#334155]"
+                          >
+                            {sub}
+                            <button
+                              type="button"
+                              onClick={() => removeSubcategory(cat.id, sub)}
+                              className="text-[#94a3b8] hover:text-[#dc2626]"
+                              aria-label={`Remove ${sub}`}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-xs text-[#94a3b8]">—</span>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    <div className="flex gap-1.5">
+                      <input
+                        className="w-full rounded-lg border border-[#cbd5e1] bg-[#fbfcfa] px-2.5 py-1.5 text-xs text-[#0f172a] focus:border-[#16a34a] focus:outline-none"
+                        value={subInputs[cat.id] || ""}
+                        onChange={(e) =>
+                          setSubInputs((prev) => ({
+                            ...prev,
+                            [cat.id]: e.target.value,
+                          }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addSubcategory(cat.id);
+                          }
+                        }}
+                        placeholder="New subcategory…"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addSubcategory(cat.id)}
+                        className="secondary-button shrink-0 py-1.5! px-3! text-xs!"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </td>
+                  <td className="text-right">
                     <button
                       type="button"
-                      onClick={() => removeSubcategory(cat.id, sub)}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
-                      aria-label={`Remove ${sub}`}
+                      onClick={() => removeCategory(cat.id, cat.name)}
+                      className="inline-grid h-8 w-8 place-items-center rounded-lg text-[#94a3b8] hover:bg-[#fef2f2] hover:text-[#dc2626]"
+                      aria-label={`Delete ${cat.name}`}
                     >
-                      ×
+                      <Icon name="trash" size={15} />
                     </button>
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-[#94a3b8]">
-                  No subcategories yet
-                </span>
-              )}
-            </div>
-
-            <div className="mt-auto flex gap-2 border-t border-[#f1f5f9] pt-4">
-              <input
-                className="flex-1 rounded-xl border border-[#dce1d9] bg-[#fbfcfa] px-3 py-2 text-xs text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
-                value={subInputs[cat.id] || ""}
-                onChange={(e) =>
-                  setSubInputs((prev) => ({
-                    ...prev,
-                    [cat.id]: e.target.value,
-                  }))
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addSubcategory(cat.id);
-                  }
-                }}
-                placeholder={`Add subcategory under ${cat.name}…`}
-              />
-              <button
-                type="button"
-                onClick={() => addSubcategory(cat.id)}
-                className="secondary-button py-1.5! text-xs!"
-              >
-                <Icon name="plus" size={14} /> Add
-              </button>
-            </div>
-          </section>
-        ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -3500,12 +3505,16 @@ function Cashier({
   const [customerName, setCustomerName] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerTrn, setCustomerTrn] = useState("");
+
   const todayKey = (() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   })();
+
   const [showSalesLog, setShowSalesLog] = useState(false);
   const [reportDate, setReportDate] = useState(todayKey);
+  const [zScope, setZScope] = useState<"shift" | "day">("shift");
+  const [zCashier, setZCashier] = useState<string>(requestStaff.name);
   const [showZModal, setShowZModal] = useState(false);
   const [openingFloat, setOpeningFloat] = useState("0");
   const [cashPaidOut, setCashPaidOut] = useState("0");
@@ -3519,6 +3528,13 @@ function Cashier({
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     return key === reportDate;
   });
+
+  const zScopedSales = useMemo(() => {
+    if (zScope === "shift") {
+      return salesForDate.filter((s) => s.cashier === zCashier);
+    }
+    return salesForDate;
+  }, [salesForDate, zScope, zCashier]);
 
   async function printDayBill() {
     if (!salesForDate.length) return notify("No sales found for that date");
@@ -3699,7 +3715,10 @@ function Cashier({
             </select>
             <button
               type="button"
-              onClick={() => setShowSalesLog(true)}
+              onClick={() => {
+                setZCashier(requestStaff.name);
+                setShowSalesLog(true);
+              }}
               className="secondary-button"
             >
               <Icon name="printer" /> X/Z Reports & daily sales
@@ -3975,8 +3994,8 @@ function Cashier({
                   Daily sales, X-Report & Z-Report
                 </h3>
                 <p className="mt-1 text-xs text-[#64748b]">
-                  Reprint any bill, print a mid-day X-Report, or close the day
-                  with a Z-Report.
+                  Print a shift Z-Report when a cashier finishes, or run a full
+                  Day Close at the end of the day. Sales stay open.
                 </p>
               </div>
               <button
@@ -4018,7 +4037,12 @@ function Cashier({
                 <button
                   type="button"
                   onClick={() => {
-                    const cashSales = salesForDate
+                    setZScope("shift");
+                    setZCashier(requestStaff.name);
+                    const shiftSales = salesForDate.filter(
+                      (s) => s.cashier === requestStaff.name,
+                    );
+                    const cashSales = shiftSales
                       .filter((s) => s.method === "Cash")
                       .reduce((sum, s) => sum + s.total, 0);
                     const expected =
@@ -4030,7 +4054,7 @@ function Cashier({
                   }}
                   className="primary-button"
                 >
-                  Close day (Z-Report)
+                  Shift Z / Day Close
                 </button>
               </div>
             </div>
@@ -4102,11 +4126,11 @@ function Cashier({
         (() => {
           const hw = loadHardwareSettings();
           const vatRate = hw.showVat && hw.vatRate > 0 ? hw.vatRate : 0;
-          const grossSales = salesForDate.reduce(
+          const grossSales = zScopedSales.reduce(
             (sum, s) => sum + s.subtotal,
             0,
           );
-          const totalSales = salesForDate.reduce((sum, s) => sum + s.total, 0);
+          const totalSales = zScopedSales.reduce((sum, s) => sum + s.total, 0);
           const discounts = Math.max(0, grossSales - totalSales);
           const vatCollected =
             vatRate > 0
@@ -4116,10 +4140,10 @@ function Cashier({
               : 0;
           const netTaxable =
             Math.round((totalSales - vatCollected) * 100) / 100;
-          const cashSales = salesForDate
+          const cashSales = zScopedSales
             .filter((s) => s.method === "Cash")
             .reduce((sum, s) => sum + s.total, 0);
-          const cardSales = salesForDate
+          const cardSales = zScopedSales
             .filter((s) => s.method !== "Cash")
             .reduce((sum, s) => sum + s.total, 0);
           const expectedCash =
@@ -4127,8 +4151,15 @@ function Cashier({
             cashSales -
             (Number(cashPaidOut) || 0);
           const variance = (Number(countedCash) || 0) - expectedCash;
-          const orderedReceipts = [...salesForDate].sort((a, b) =>
+          const orderedReceipts = [...zScopedSales].sort((a, b) =>
             a.at.localeCompare(b.at),
+          );
+          const cashierOptions = Array.from(
+            new Set([
+              requestStaff.name,
+              ...salesForDate.map((s) => s.cashier),
+              ...data.staff.map((st) => st.name),
+            ]),
           );
 
           async function submitZReport(e: FormEvent) {
@@ -4139,10 +4170,12 @@ function Cashier({
                 method: "POST",
                 body: JSON.stringify({
                   reportDate,
+                  reportScope: zScope,
+                  cashierName: zScope === "shift" ? zCashier : "All Cashiers",
                   firstReceipt: orderedReceipts[0]?.id || null,
                   lastReceipt:
                     orderedReceipts[orderedReceipts.length - 1]?.id || null,
-                  receiptCount: salesForDate.length,
+                  receiptCount: zScopedSales.length,
                   grossSales,
                   discounts,
                   netTaxable,
@@ -4153,14 +4186,22 @@ function Cashier({
                   openingFloat: Number(openingFloat) || 0,
                   cashPaidOut: Number(cashPaidOut) || 0,
                   countedCash: Number(countedCash) || 0,
-                  notes: zNotes,
+                  notes:
+                    zNotes ||
+                    (zScope === "shift"
+                      ? `Shift Z-Report · ${zCashier}`
+                      : "Full Day Close (All Cashiers)"),
                 }),
               });
               onData(res.state);
               setShowZModal(false);
               setZNotes("");
               setActiveZReport(res.report);
-              notify(`${res.report.zNumber} closed and saved`);
+              notify(
+                zScope === "shift"
+                  ? `${res.report.zNumber} shift report saved for ${zCashier}`
+                  : `${res.report.zNumber} day close saved`,
+              );
               try {
                 await printZReport(res.report, hw);
               } catch {
@@ -4181,12 +4222,17 @@ function Cashier({
               >
                 <div className="mb-4 flex items-start justify-between">
                   <div>
-                    <p className="eyebrow">End of day closeout</p>
+                    <p className="eyebrow">
+                      {zScope === "shift" ? "Shift handoff" : "End of day"}
+                    </p>
                     <h3 className="font-display text-2xl">
-                      Z-Report · {reportDate}
+                      {zScope === "shift" ? "Shift Z-Report" : "Day Close"} ·{" "}
+                      {reportDate}
                     </h3>
                     <p className="mt-1 text-xs text-[#64748b]">
-                      Locks daily totals, VAT, and cash drawer count.
+                      {zScope === "shift"
+                        ? "Prints one cashier's shift totals so they can sign off while other cashiers keep selling."
+                        : "Summarizes the full day across all cashiers. Sales remain open."}
                     </p>
                   </div>
                   <button
@@ -4199,8 +4245,49 @@ function Cashier({
                   </button>
                 </div>
 
+                <div className="mb-3 grid grid-cols-2 rounded-xl bg-[#f1f5f9] p-1 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setZScope("shift")}
+                    className={`rounded-lg py-2 ${
+                      zScope === "shift"
+                        ? "bg-white text-[#0f172a] shadow-xs"
+                        : "text-[#64748b]"
+                    }`}
+                  >
+                    Shift Z-Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZScope("day")}
+                    className={`rounded-lg py-2 ${
+                      zScope === "day"
+                        ? "bg-white text-[#0f172a] shadow-xs"
+                        : "text-[#64748b]"
+                    }`}
+                  >
+                    Day Close (All)
+                  </button>
+                </div>
+
+                {zScope === "shift" && (
+                  <label className="field-label mb-3">
+                    Cashier shift
+                    <select
+                      value={zCashier}
+                      onChange={(e) => setZCashier(e.target.value)}
+                    >
+                      {cashierOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
                 <div className="mb-4 space-y-1.5 rounded-2xl bg-[#f8fafc] p-4 text-xs">
-                  <Summary label="Receipts" value={`${salesForDate.length}`} />
+                  <Summary label="Receipts" value={`${zScopedSales.length}`} />
                   <Summary
                     label="Cash sales"
                     value={<Money value={cashSales} />}
@@ -4257,7 +4344,7 @@ function Cashier({
                     <input
                       value={zNotes}
                       onChange={(e) => setZNotes(e.target.value)}
-                      placeholder="e.g. Deposited cash to safe"
+                      placeholder="e.g. Shift handover / deposited to safe"
                     />
                   </label>
                 </div>
@@ -4295,7 +4382,11 @@ function Cashier({
                     disabled={closingDay}
                     className="primary-button flex-1 justify-center"
                   >
-                    {closingDay ? "Closing…" : "Close day & print Z"}
+                    {closingDay
+                      ? "Saving…"
+                      : zScope === "shift"
+                        ? "Print Shift Z"
+                        : "Close day & print Z"}
                   </button>
                 </div>
               </form>
@@ -4308,7 +4399,11 @@ function Cashier({
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <p className="eyebrow">Official Z-Report</p>
+                <p className="eyebrow">
+                  {activeZReport.reportScope === "shift"
+                    ? `Shift Z-Report · ${activeZReport.cashierName || activeZReport.closedBy}`
+                    : "Official Day Close"}
+                </p>
                 <h3 className="font-display text-2xl">
                   {activeZReport.zNumber} · {activeZReport.reportDate}
                 </h3>
@@ -5127,6 +5222,10 @@ function Merchants({
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [selectedMerchantId, setSelectedMerchantId] = useState<string | null>(
+    null,
+  );
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -5139,6 +5238,28 @@ function Merchants({
     balance: "",
     notes: "",
   });
+
+  const filtered = data.merchants.filter((m) =>
+    `${m.name} ${m.contact} ${m.phone} ${m.trn || ""} ${m.address || ""}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
+  );
+
+  const selectedMerchant =
+    data.merchants.find((m) => m.id === selectedMerchantId) || null;
+
+  const merchantProducts = useMemo(() => {
+    if (!selectedMerchant) return [];
+    return data.products.filter((p) => p.merchantId === selectedMerchant.id);
+  }, [data.products, selectedMerchant]);
+
+  const merchantActivity = useMemo(() => {
+    if (!selectedMerchant) return [];
+    const nameLower = selectedMerchant.name.toLowerCase();
+    return data.history.filter((h) =>
+      `${h.title} ${h.detail}`.toLowerCase().includes(nameLower),
+    );
+  }, [data.history, selectedMerchant]);
 
   async function registerMerchant(event: FormEvent) {
     event.preventDefault();
@@ -5160,6 +5281,7 @@ function Merchants({
         notes: "",
       });
       setShowForm(false);
+      setSelectedMerchantId(result.merchant.id);
       notify(`${result.merchant.name} registered`);
     } catch (error) {
       notify((error as Error).message);
@@ -5169,13 +5291,14 @@ function Merchants({
   }
 
   return (
-    <div className="mx-auto max-w-[1300px]">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-[1350px]">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">{t("Records")}</p>
           <h2 className="font-display text-3xl">{t("Merchants")}</h2>
-          <p className="mt-2 text-sm text-[#687168]">
-            Supplier accounts, UAE TRN, balances, and payment terms.
+          <p className="mt-1 text-sm text-[#687168]">
+            Click any supplier row to view full contact, TRN, balance, and stock
+            details.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
@@ -5183,79 +5306,244 @@ function Merchants({
         </button>
       </div>
 
-      {data.merchants.length ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {data.merchants.map((m, i) => (
-            <div key={m.id} className="card p-5">
-              <div className="mb-6 flex items-start justify-between">
-                <div
-                  className={`grid h-11 w-11 place-items-center rounded-xl text-sm font-bold ${i === 0 ? "bg-[#e4edc1] text-[#425322]" : i === 1 ? "bg-[#e7e3f1] text-[#55466d]" : "bg-[#f2e0d4] text-[#734a35]"}`}
+      <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] p-4">
+          <div className="relative min-w-[240px] max-w-md flex-1">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788078]">
+              <Icon name="search" size={17} />
+            </span>
+            <input
+              className="search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search supplier name, contact, phone, or TRN…"
+            />
+          </div>
+          <span className="badge">{filtered.length} merchants</span>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Merchant</th>
+                <th>Contact</th>
+                <th>Phone</th>
+                <th>UAE TRN</th>
+                <th>Terms</th>
+                <th className="text-right">Total Paid</th>
+                <th className="text-right">Outstanding</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((m) => (
+                <tr
+                  key={m.id}
+                  onClick={() => setSelectedMerchantId(m.id)}
+                  className={`cursor-pointer transition hover:bg-[#f8fafc] ${
+                    selectedMerchantId === m.id ? "bg-[#f0fdf4]" : ""
+                  }`}
                 >
-                  {m.name
-                    .split(" ")
-                    .map((w) => w[0])
-                    .slice(0, 2)
-                    .join("")}
-                </div>
-                <button className="icon-button">
-                  <Icon name="chevron" size={17} />
-                </button>
-              </div>
-              <h3 className="font-display text-xl">{m.name}</h3>
-              <p className="mt-1 text-xs text-[#7a827b]">
-                {m.contact} · {m.phone}
-              </p>
-              {m.trn && (
-                <p className="mt-1 font-mono text-[11px] text-[#475569]">
-                  TRN: {m.trn}
-                </p>
-              )}
-              {m.address && (
-                <p className="mt-2 line-clamp-1 text-xs text-[#8a918b]">
-                  {m.address}
-                </p>
-              )}
-              <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#e4e7e1] pt-4">
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">
-                    Outstanding
-                  </p>
-                  <p
-                    className={`mt-1 font-semibold ${m.balance ? "text-[#b45b43]" : ""}`}
+                  <td>
+                    <div className="font-semibold text-[#0f172a]">{m.name}</div>
+                    {m.address && (
+                      <div className="text-xs text-[#64748b]">{m.address}</div>
+                    )}
+                  </td>
+                  <td className="text-xs">{m.contact}</td>
+                  <td className="text-xs">{m.phone}</td>
+                  <td className="font-mono text-xs">{m.trn || "—"}</td>
+                  <td className="text-xs">
+                    {m.paymentTerms || "Due on receipt"}
+                  </td>
+                  <td className="text-right text-xs font-medium">
+                    <Money value={m.paid} />
+                  </td>
+                  <td
+                    className={`text-right text-xs font-bold ${
+                      m.balance > 0 ? "text-[#dc2626]" : "text-[#15803d]"
+                    }`}
                   >
                     <Money value={m.balance} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-[#8a918b]">
-                    Total paid
-                  </p>
-                  <p className="mt-1 font-semibold">
-                    <Money value={m.paid} />
-                  </p>
-                </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!filtered.length && (
+            <div className="p-12 text-center text-sm text-[#7a827b]">
+              No merchants found.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Merchant Detail Drawer / Modal */}
+      {selectedMerchant && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-[#0f172a]/50 backdrop-blur-xs"
+          onClick={() => setSelectedMerchantId(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-[#e2e8f0] pb-4">
+              <div>
+                <p className="eyebrow">Merchant profile</p>
+                <h3 className="font-display text-2xl text-[#0f172a]">
+                  {selectedMerchant.name}
+                </h3>
+                <p className="mt-1 text-xs text-[#64748b]">
+                  {selectedMerchant.contact} · {selectedMerchant.phone}
+                </p>
               </div>
-              {m.paymentTerms && (
-                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#f8fafc] px-3 py-2 text-[11px]">
-                  <span className="text-[#94a3b8]">Payment terms</span>
-                  <span className="font-semibold text-[#475569]">
-                    {m.paymentTerms}
-                  </span>
+              <button
+                type="button"
+                onClick={() => setSelectedMerchantId(null)}
+                className="icon-button text-lg"
+                aria-label="Close merchant details"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="my-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748b]">
+                  Total Paid
+                </p>
+                <p className="mt-1 text-base font-bold text-[#0f172a]">
+                  <Money value={selectedMerchant.paid} />
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748b]">
+                  Outstanding Balance
+                </p>
+                <p
+                  className={`mt-1 text-base font-bold ${
+                    selectedMerchant.balance > 0
+                      ? "text-[#dc2626]"
+                      : "text-[#15803d]"
+                  }`}
+                >
+                  <Money value={selectedMerchant.balance} />
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[#e2e8f0] p-4 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748b]">Contact person</span>
+                <span className="font-medium text-[#0f172a]">
+                  {selectedMerchant.contact || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748b]">Phone</span>
+                <span className="font-medium text-[#0f172a]">
+                  {selectedMerchant.phone || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748b]">UAE TRN</span>
+                <span className="font-mono font-medium text-[#0f172a]">
+                  {selectedMerchant.trn || "Not set"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748b]">Payment terms</span>
+                <span className="font-medium text-[#0f172a]">
+                  {selectedMerchant.paymentTerms || "Due on receipt"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748b]">Address</span>
+                <span className="text-right font-medium text-[#0f172a]">
+                  {selectedMerchant.address || "—"}
+                </span>
+              </div>
+              {selectedMerchant.notes && (
+                <div className="border-t border-[#f1f5f9] pt-2.5">
+                  <div className="mb-1 text-[#64748b]">Notes</div>
+                  <div className="whitespace-pre-line text-[#0f172a]">
+                    {selectedMerchant.notes}
+                  </div>
                 </div>
               )}
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="card grid min-h-64 place-items-center p-8 text-center">
-          <div>
-            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
-              <Icon name="merchants" />
+
+            <div className="mt-6">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#475569]">
+                Supplied Items ({merchantProducts.length})
+              </h4>
+              {merchantProducts.length ? (
+                <div className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0]">
+                  {merchantProducts.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#0f172a]">
+                          {p.name}
+                        </div>
+                        <div className="text-[11px] text-[#64748b]">
+                          {p.barcode} · {p.quantity} {p.unit || "pcs"} in stock
+                        </div>
+                      </div>
+                      <div className="font-semibold text-[#0f172a]">
+                        <Money value={p.price} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-[#e2e8f0] p-4 text-center text-xs text-[#94a3b8]">
+                  No inventory items linked to this merchant yet.
+                </p>
+              )}
             </div>
-            <p className="text-sm font-semibold">No merchants registered yet</p>
-            <p className="mt-1 text-xs text-[#94a3b8]">
-              Click Register merchant to add your first supplier.
-            </p>
+
+            <div className="mt-6">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#475569]">
+                Recent Receiving & Activity ({merchantActivity.length})
+              </h4>
+              {merchantActivity.length ? (
+                <div className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0]">
+                  {merchantActivity.slice(0, 8).map((ev) => (
+                    <div key={ev.id} className="px-3.5 py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0f172a]">
+                          {ev.title}
+                        </span>
+                        <span className="text-[11px] text-[#64748b]">
+                          {dateTime(ev.at)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#64748b]">
+                        {ev.detail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-[#e2e8f0] p-4 text-center text-xs text-[#94a3b8]">
+                  No activity recorded for this merchant yet.
+                </p>
+              )}
+            </div>
+
+            <div className="mt-auto pt-6">
+              <button
+                type="button"
+                onClick={() => setSelectedMerchantId(null)}
+                className="secondary-button w-full justify-center"
+              >
+                Close details
+              </button>
+            </div>
           </div>
         </div>
       )}

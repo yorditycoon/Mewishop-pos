@@ -67,6 +67,8 @@ export type ZReport = {
   id: string;
   zNumber: string;
   reportDate: string;
+  reportScope?: "shift" | "day";
+  cashierName?: string;
   closedAt: string;
   closedBy: string;
   registerId: string;
@@ -87,7 +89,6 @@ export type ZReport = {
   cashVariance: number;
   notes?: string;
 };
-
 export function defaultPermissionsForRole(role: Role): StaffPermissions {
   if (role === "owner" || role === "manager") {
     return {
@@ -1034,6 +1035,11 @@ export async function supabaseRequest(
 
     const reportDate = String(body.reportDate || "").trim();
     if (!reportDate) throw new Error("Report date is required");
+    const reportScope: "shift" | "day" =
+      body.reportScope === "shift" ? "shift" : "day";
+    const cashierName =
+      String(body.cashierName || "").trim() ||
+      (reportScope === "shift" ? actorName : "All Cashiers");
 
     const { data: existingZ } = await supabase
       .from("z_reports")

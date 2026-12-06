@@ -382,7 +382,29 @@ export default function Reports({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [favorites, setFavorites] = useState<ReportId[]>(() => loadFavorites());
+  const [collapsedSections, setCollapsedSections] = useState<
+    Record<string, boolean>
+  >(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem("mewi-collapsed-report-sections") || "{}",
+      );
+    } catch {
+      return {};
+    }
+  });
+  const [showParked, setShowParked] = useState(false);
 
+  function toggleSection(sectionKey: string) {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [sectionKey]: !prev[sectionKey] };
+      localStorage.setItem(
+        "mewi-collapsed-report-sections",
+        JSON.stringify(next),
+      );
+      return next;
+    });
+  }
   // Period & Accounting Mode
   const [periodPreset, setPeriodPreset] = useState<
     "this_month" | "last_month" | "this_year" | "today" | "custom"
@@ -1031,7 +1053,7 @@ export default function Reports({
 
     return (
       <div className="mx-auto max-w-[1150px]">
-        {/* Top Search & Manage VAT Rates Bar */}
+        {/* Top Search & Accounting Controls */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full max-w-md">
             <input
@@ -1087,92 +1109,115 @@ export default function Reports({
               onClick={() => setActiveReport("coa_vouchers")}
               className="primary-button"
             >
-              Chart of Accounts & Vouchers
+              Chart of Accounts &amp; Vouchers
             </button>
           </div>
         </div>
 
-        {/* Favourites Section */}
+        {/* Collapsible Favourites Section */}
         <div className="mb-5 rounded-xl border border-[#e2e8f0] bg-white">
-          <div className="border-b border-[#e2e8f0] px-5 py-3.5 text-sm font-bold text-[#0f172a]">
-            ▾ Favourites
-          </div>
-          <div className="divide-y divide-[#f1f5f9]">
-            {favoriteReports.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between px-5 py-3 hover:bg-[#f8fafc]"
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveReport(r.id)}
-                  className="flex-1 text-left text-sm font-medium text-[#0f172a] hover:text-[#15803d]"
+          <button
+            type="button"
+            onClick={() => toggleSection("Favourites")}
+            className="flex w-full items-center justify-between border-b border-[#e2e8f0] px-5 py-3.5 text-left text-sm font-bold text-[#0f172a] hover:bg-[#f8fafc]"
+          >
+            <span>
+              {collapsedSections["Favourites"] ? "▸" : "▾"} Favourites
+            </span>
+            <span className="text-xs font-normal text-[#64748b]">
+              {favoriteReports.length} pinned
+            </span>
+          </button>
+          {!collapsedSections["Favourites"] && (
+            <div className="divide-y divide-[#f1f5f9]">
+              {favoriteReports.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between px-5 py-3 hover:bg-[#f8fafc]"
                 >
-                  {r.title}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleFavorite(r.id)}
-                  className="px-2 text-base text-[#15803d]"
-                  title="Remove from favourites"
-                >
-                  ★
-                </button>
-              </div>
-            ))}
-            {!favoriteReports.length && (
-              <div className="px-5 py-4 text-xs text-[#94a3b8]">
-                Click ☆ next to any report below to pin it here.
-              </div>
-            )}
-          </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveReport(r.id)}
+                    className="flex-1 text-left text-sm font-medium text-[#0f172a] hover:text-[#15803d]"
+                  >
+                    {r.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(r.id)}
+                    className="px-2 text-base text-[#15803d]"
+                    title="Remove from favourites"
+                  >
+                    ★
+                  </button>
+                </div>
+              ))}
+              {!favoriteReports.length && (
+                <div className="px-5 py-4 text-xs text-[#94a3b8]">
+                  Click ☆ next to any report below to pin it here.
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Grouped Standard & Tally Reports */}
+        {/* All Report Sections */}
         <div className="space-y-4">
           {sections.map((section) => {
             const items = ALL_REPORTS.filter((r) => r.section === section);
+            const isCollapsed = Boolean(collapsedSections[section]);
             return (
               <div
                 key={section}
                 className="rounded-xl border border-[#e2e8f0] bg-white"
               >
-                <div className="border-b border-[#e2e8f0] px-5 py-3.5 text-sm font-bold text-[#0f172a]">
-                  ▾ {section}
-                </div>
-                <div className="grid divide-y divide-[#f1f5f9] md:grid-cols-2 md:divide-y-0">
-                  {items.map((r) => {
-                    const isFav = favorites.includes(r.id);
-                    return (
-                      <div
-                        key={r.id}
-                        className="flex items-center justify-between border-b border-[#f1f5f9] px-5 py-3 hover:bg-[#f8fafc]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setActiveReport(r.id)}
-                          className="flex-1 text-left text-sm text-[#1e293b] hover:text-[#15803d]"
+                <button
+                  type="button"
+                  onClick={() => toggleSection(section)}
+                  className="flex w-full items-center justify-between border-b border-[#e2e8f0] px-5 py-3.5 text-left text-sm font-bold text-[#0f172a] hover:bg-[#f8fafc]"
+                >
+                  <span>
+                    {isCollapsed ? "▸" : "▾"} {section}
+                  </span>
+                  <span className="text-xs font-normal text-[#64748b]">
+                    {items.length} reports
+                  </span>
+                </button>
+                {!isCollapsed && (
+                  <div className="grid divide-y divide-[#f1f5f9] md:grid-cols-2 md:divide-y-0">
+                    {items.map((r) => {
+                      const isFav = favorites.includes(r.id);
+                      return (
+                        <div
+                          key={r.id}
+                          className="flex items-center justify-between border-b border-[#f1f5f9] px-5 py-3 hover:bg-[#f8fafc]"
                         >
-                          {r.title}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleFavorite(r.id)}
-                          className={`px-2 text-base ${isFav ? "text-[#15803d]" : "text-[#94a3b8] hover:text-[#15803d]"}`}
-                          title={isFav ? "Unpin" : "Pin to favourites"}
-                        >
-                          {isFav ? "★" : "☆"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveReport(r.id)}
+                            className="flex-1 text-left text-sm text-[#1e293b] hover:text-[#15803d]"
+                          >
+                            {r.title}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleFavorite(r.id)}
+                            className={`px-2 text-base ${isFav ? "text-[#15803d]" : "text-[#94a3b8] hover:text-[#15803d]"}`}
+                            title={isFav ? "Unpin" : "Pin to favourites"}
+                          >
+                            {isFav ? "★" : "☆"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
 
-        {/* Manage VAT Rates Modal (Matches Accountant Screenshot) */}
+        {/* Manage VAT Rates Modal */}
         {showVatModal && (
           <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
             <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
@@ -1189,8 +1234,8 @@ export default function Reports({
                 </button>
               </div>
               <p className="mb-4 text-xs text-[#64748b]">
-                Switch on UAE FTA VAT rates & Emirates you use. Switch off those
-                you don&apos;t need.
+                Switch on UAE FTA VAT rates &amp; Emirates you use. Switch off
+                those you don&apos;t need.
               </p>
 
               <div className="max-h-[380px] divide-y divide-[#f1f5f9] overflow-y-auto border-y border-[#e2e8f0]">
@@ -1228,7 +1273,6 @@ export default function Reports({
       </div>
     );
   }
-
   // ============================================================================
   // VIEW B: FOCUSED STATEMENT VIEW (TOP CONTROLS + CENTERED LEDGER SHEET)
   // ============================================================================
