@@ -122,8 +122,8 @@ type VatRateConfig = {
   enabled: boolean;
 };
 
-const VAT_STORAGE_KEY = "mewi-uae-vat-rates";
-const FAV_STORAGE_KEY = "mewi-favorite-reports";
+const VAT_STORAGE_KEY = "mussie-shop-uae-vat-rates";
+const FAV_STORAGE_KEY = "mussie-shop-favorite-reports";
 
 const DEFAULT_VAT_RATES: VatRateConfig[] = [
   { code: "EX", label: "EX Exempt", rate: 0, enabled: false },
@@ -387,25 +387,24 @@ export default function Reports({
   >(() => {
     try {
       return JSON.parse(
-        localStorage.getItem("mewi-collapsed-report-sections") || "{}",
+        localStorage.getItem("mussie-shop-collapsed-report-sections") || "{}",
       );
     } catch {
       return {};
     }
   });
-  const [showParked, setShowParked] = useState(false);
 
   function toggleSection(sectionKey: string) {
     setCollapsedSections((prev) => {
       const next = { ...prev, [sectionKey]: !prev[sectionKey] };
       localStorage.setItem(
-        "mewi-collapsed-report-sections",
+        "mussie-shop-collapsed-report-sections",
         JSON.stringify(next),
       );
       return next;
     });
   }
-  // Period & Accounting Mode
+
   const [periodPreset, setPeriodPreset] = useState<
     "this_month" | "last_month" | "this_year" | "today" | "custom"
   >("this_month");
@@ -417,13 +416,11 @@ export default function Reports({
     "Accrual",
   );
 
-  // UAE VAT Rates Manager
   const [vatRates, setVatRates] = useState<VatRateConfig[]>(() =>
     loadVatRates(),
   );
   const [showVatModal, setShowVatModal] = useState(false);
 
-  // Voucher & Account Forms (for Chart of Accounts & Vouchers view)
   const [voucherForm, setVoucherForm] = useState({
     voucherDate: localDate(now),
     voucherType: "Capital" as JournalVoucher["voucherType"],
@@ -492,7 +489,6 @@ export default function Reports({
     return map;
   }, [data.products]);
 
-  // --- PERIOD FILTERED DATA ---
   const periodSales = useMemo(
     () =>
       data.sales.filter((s) => {
@@ -522,7 +518,6 @@ export default function Reports({
     [data.journalVouchers, fromDate, toDate],
   );
 
-  // --- CORE ACCOUNTING CALCULATIONS (TALLY / IAS 1) ---
   const financials = useMemo(() => {
     const grossSales = periodSales.reduce((s, x) => s + x.subtotal, 0);
     const totalCollected = periodSales.reduce((s, x) => s + x.total, 0);
@@ -536,7 +531,6 @@ export default function Reports({
     }, 0);
     const netSalesExVat = totalCollected - outputVat;
 
-    // COGS from items sold
     const cogs = permissions.viewFinancials
       ? periodSales.reduce((sum, sale) => {
           const itemCost = sale.items.reduce((c, item) => {
@@ -547,7 +541,6 @@ export default function Reports({
         }, 0)
       : 0;
 
-    // Direct vs Indirect vs Rent Hold vs Fixed Assets
     const directExpensesList = periodExpenses.filter(
       (e) => e.expenseType === "direct",
     );
@@ -582,7 +575,6 @@ export default function Reports({
     const grossProfit = netSalesExVat - cogs - directExpenses;
     const netProfit = grossProfit - indirectExpenses;
 
-    // Group indirect expenses by category
     const indirectByCategory: Record<string, number> = {};
     indirectExpensesList.forEach((e) => {
       indirectByCategory[e.category] =
@@ -616,7 +608,6 @@ export default function Reports({
     vatRate,
   ]);
 
-  // --- COMPARATIVE PERIOD ---
   const { prevFrom, prevTo } = useMemo(() => {
     const start = new Date(`${fromDate}T00:00:00`);
     const end = new Date(`${toDate}T00:00:00`);
@@ -688,7 +679,6 @@ export default function Reports({
     vatRate,
   ]);
 
-  // --- CUMULATIVE BALANCE SHEET & TRIAL BALANCE (UP TO `toDate`) ---
   const ledgerSummary = useMemo(() => {
     const accounts = data.accounts || [];
     const vouchersUpTo = (data.journalVouchers || []).filter(
@@ -706,7 +696,6 @@ export default function Reports({
       openMap[a.id] = Number(a.openingBalance || 0);
     });
 
-    // Voucher debits & credits per account
     const vDebit: Record<string, number> = {};
     const vCredit: Record<string, number> = {};
     vouchersUpTo.forEach((v) => {
@@ -815,7 +804,6 @@ export default function Reports({
 
     const totalLiabilities = supplierPayables + outputVatBalance;
 
-    // Retained / Current Surplus balancing figure so Assets = Liabilities + Capital
     const netSurplus =
       totalAssets - totalLiabilities - (initialCapital - ownerDrawings);
 
@@ -848,9 +836,7 @@ export default function Reports({
     vatRate,
   ]);
 
-  // --- PDF-MATCHING ITEMIZED PURCHASE REPORT ---
   const purchaseRows = useMemo(() => {
-    // Extract from Receiving history events + products catalog
     const receivingEvents = data.history.filter((h) => {
       if (h.type !== "Receiving") return false;
       const k = localDate(new Date(h.at));
@@ -867,7 +853,6 @@ export default function Reports({
     }[] = [];
 
     receivingEvents.forEach((ev) => {
-      // Parse "{qty} {unit} × {name} added..."
       const match = /^(\d+(?:\.\d+)?)\s+([^\s×]+)\s+×\s+(.+?)\s+added/i.exec(
         ev.detail || "",
       );
@@ -891,7 +876,6 @@ export default function Reports({
       }
     });
 
-    // If no historical receiving events in range, show current stock valuation in the exact same columns
     if (!rows.length) {
       data.products.forEach((p) => {
         const rate = p.cost || 0;
@@ -909,7 +893,6 @@ export default function Reports({
     return rows;
   }, [data.history, data.products, fromDate, toDate]);
 
-  // --- PDF-MATCHING ITEMIZED SALES & GP REPORT ---
   const salesGpRows = useMemo(() => {
     const map: Record<
       string,
@@ -961,7 +944,6 @@ export default function Reports({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [periodSales, productMap]);
 
-  // --- UAE VAT BY EMIRATE ---
   const vatByEmirate = useMemo(() => {
     const activeEmirateRates = vatRates.filter((v) => v.enabled && v.emirate);
     const emirateNames = Array.from(
@@ -993,7 +975,6 @@ export default function Reports({
     });
   }, [vatRates, periodSales, hw.showVat, vatRate]);
 
-  // --- SEARCH MATCHES ---
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return ALL_REPORTS;
@@ -1044,16 +1025,12 @@ export default function Reports({
     }
   }
 
-  // ============================================================================
-  // VIEW A: REPORT DIRECTORY (QUICKBOOKS SEARCH + STARRED FAVOURITES + VAT MODAL)
-  // ============================================================================
   if (!activeReport) {
     const favoriteReports = ALL_REPORTS.filter((r) => favorites.includes(r.id));
     const sections = Array.from(new Set(ALL_REPORTS.map((r) => r.section)));
 
     return (
       <div className="mx-auto max-w-[1150px]">
-        {/* Top Search & Accounting Controls */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full max-w-md">
             <input
@@ -1114,7 +1091,6 @@ export default function Reports({
           </div>
         </div>
 
-        {/* Collapsible Favourites Section */}
         <div className="mb-5 rounded-xl border border-[#e2e8f0] bg-white">
           <button
             type="button"
@@ -1161,7 +1137,6 @@ export default function Reports({
           )}
         </div>
 
-        {/* All Report Sections */}
         <div className="space-y-4">
           {sections.map((section) => {
             const items = ALL_REPORTS.filter((r) => r.section === section);
@@ -1217,7 +1192,6 @@ export default function Reports({
           })}
         </div>
 
-        {/* Manage VAT Rates Modal */}
         {showVatModal && (
           <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
             <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
@@ -1273,14 +1247,11 @@ export default function Reports({
       </div>
     );
   }
-  // ============================================================================
-  // VIEW B: FOCUSED STATEMENT VIEW (TOP CONTROLS + CENTERED LEDGER SHEET)
-  // ============================================================================
+
   const currentMeta = ALL_REPORTS.find((r) => r.id === activeReport);
 
   return (
     <div className="mx-auto max-w-[1250px]">
-      {/* QuickBooks-Style Top Control Ribbon */}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[#e2e8f0] bg-white p-4">
         <div className="flex flex-wrap items-end gap-3">
           <button
@@ -1358,11 +1329,10 @@ export default function Reports({
         </div>
       </div>
 
-      {/* Centered Statement Sheet */}
       <div className="rounded-xl border border-[#cbd5e1] bg-white p-6 shadow-xs md:p-8">
         <div className="mb-6 border-b border-[#e2e8f0] pb-4 text-center">
           <div className="text-lg font-bold uppercase tracking-wide text-[#0f172a]">
-            {hw.shopName || "MEWI GENERAL TRADING LLC"}
+            {hw.shopName || "Mussie Shop"}
           </div>
           {hw.trn && (
             <div className="text-xs text-[#475569]">TRN: {hw.trn}</div>
@@ -1376,7 +1346,6 @@ export default function Reports({
           </div>
         </div>
 
-        {/* 1. PROFIT AND LOSS (TALLY + QUICKBOOKS STATEMENT) */}
         {activeReport === "pnl" && (
           <div className="mx-auto max-w-3xl">
             <table className="w-full border-collapse text-sm">
@@ -1485,7 +1454,6 @@ export default function Reports({
           </div>
         )}
 
-        {/* 2. PROFIT AND LOSS COMPARISON */}
         {activeReport === "pnl_compare" && (
           <div className="mx-auto max-w-4xl">
             <table className="w-full border-collapse text-sm">
@@ -1561,10 +1529,8 @@ export default function Reports({
           </div>
         )}
 
-        {/* 3. TALLY BALANCE SHEET (ASSETS = LIABILITIES + CAPITAL) */}
         {activeReport === "balance_sheet" && (
           <div className="grid gap-6 md:grid-cols-2">
-            {/* Left Side: Capital & Liabilities */}
             <div className="border border-[#cbd5e1]">
               <div className="border-b border-[#cbd5e1] bg-[#f1f5f9] px-4 py-2.5 text-xs font-bold uppercase">
                 Capital & Liabilities
@@ -1619,7 +1585,6 @@ export default function Reports({
               </table>
             </div>
 
-            {/* Right Side: Assets */}
             <div className="border border-[#cbd5e1]">
               <div className="border-b border-[#cbd5e1] bg-[#f1f5f9] px-4 py-2.5 text-xs font-bold uppercase">
                 Assets
@@ -1694,7 +1659,6 @@ export default function Reports({
           </div>
         )}
 
-        {/* 4. TRIAL BALANCE */}
         {activeReport === "trial_balance" &&
           (() => {
             const rows = [
@@ -1823,11 +1787,9 @@ export default function Reports({
             );
           })()}
 
-        {/* 5. CHART OF ACCOUNTS & VOUCHERS (CAPITAL, RENT RELEASE, SUPPLIER PAYMENT) */}
         {activeReport === "coa_vouchers" && (
           <div className="space-y-8">
             <div className="grid gap-6 lg:grid-cols-2">
-              {/* Post Voucher (Capital / Drawings / Supplier Payment / Rent Hold Release) */}
               <form
                 onSubmit={handlePostVoucher}
                 className="rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-5"
@@ -1996,7 +1958,6 @@ export default function Reports({
                 </button>
               </form>
 
-              {/* Add Custom Ledger to Chart of Accounts */}
               <form
                 onSubmit={handleAddAccount}
                 className="rounded-xl border border-[#cbd5e1] bg-[#f8fafc] p-5"
@@ -2083,7 +2044,6 @@ export default function Reports({
               </form>
             </div>
 
-            {/* Chart of Accounts Table */}
             <div>
               <h4 className="mb-2 text-xs font-bold uppercase text-[#475569]">
                 Master Chart of Accounts ({(data.accounts || []).length}{" "}
@@ -2135,7 +2095,6 @@ export default function Reports({
               </div>
             </div>
 
-            {/* Posted Vouchers Day Book */}
             <div>
               <h4 className="mb-2 text-xs font-bold uppercase text-[#475569]">
                 Posted Journal Vouchers ({periodVouchers.length})
@@ -2198,7 +2157,6 @@ export default function Reports({
           </div>
         )}
 
-        {/* 6. EXACT PDF PURCHASE REPORT (Barcode | Name | Qty | Unit | Rate | Amt) */}
         {activeReport === "purchase_report" &&
           (() => {
             const totalQty = purchaseRows.reduce((s, r) => s + r.qty, 0);
@@ -2298,7 +2256,6 @@ export default function Reports({
             );
           })()}
 
-        {/* 7. EXACT PDF SALES REPORT (Barcode | Supplier Itemcode | Name | Qty | Rate | Amount | Cost | Margin | GP On Sales | GP On Cost) */}
         {activeReport === "sales_gp_report" &&
           (() => {
             const totQty = salesGpRows.reduce((s, r) => s + r.qty, 0);
@@ -2454,7 +2411,6 @@ export default function Reports({
             );
           })()}
 
-        {/* 8. UAE VAT SUMMARY & DETAIL BY EMIRATE */}
         {activeReport === "vat_summary" &&
           (() => {
             const totalOutputVat = vatByEmirate.reduce(
@@ -2594,7 +2550,6 @@ export default function Reports({
             );
           })()}
 
-        {/* 9. Z-REPORTS HISTORY */}
         {activeReport === "z_reports" &&
           (() => {
             const list = (data.zReports || []).filter(
@@ -2607,6 +2562,9 @@ export default function Reports({
                     <tr className="bg-[#f1f5f9]">
                       <th className="border border-[#cbd5e1] px-3 py-2 text-left">
                         Z-Number
+                      </th>
+                      <th className="border border-[#cbd5e1] px-3 py-2 text-left">
+                        Scope
                       </th>
                       <th className="border border-[#cbd5e1] px-3 py-2 text-left">
                         Date
@@ -2637,6 +2595,13 @@ export default function Reports({
                       <tr key={z.id}>
                         <td className="border border-[#e2e8f0] px-3 py-2 font-mono font-bold">
                           {z.zNumber}
+                        </td>
+                        <td className="border border-[#e2e8f0] px-3 py-2">
+                          <span className="badge">
+                            {z.reportScope === "shift"
+                              ? `Shift · ${z.cashierName || z.closedBy}`
+                              : "Day Close"}
+                          </span>
                         </td>
                         <td className="border border-[#e2e8f0] px-3 py-2">
                           {z.reportDate}
@@ -2673,7 +2638,7 @@ export default function Reports({
                     {!list.length && (
                       <tr>
                         <td
-                          colSpan={9}
+                          colSpan={10}
                           className="p-8 text-center text-[#94a3b8]"
                         >
                           No Z-Reports closed in this date range.
@@ -2686,7 +2651,6 @@ export default function Reports({
             );
           })()}
 
-        {/* 10. STOCK SUMMARY & PHYSICAL INVENTORY WORKSHEET */}
         {activeReport === "stock_summary" && (
           <div className="table-wrap">
             <table className="w-full border-collapse border border-[#cbd5e1] text-xs">
@@ -2744,7 +2708,6 @@ export default function Reports({
           </div>
         )}
 
-        {/* 11. PARKED QUICKBOOKS VIEWS (CUSTOMER SALES, SUPPLIER BALANCES, CASH FLOW, AUDIT LOG) */}
         {activeReport === "customer_sales" && (
           <div className="table-wrap">
             <table className="w-full border-collapse border border-[#cbd5e1] text-xs">

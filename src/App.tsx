@@ -80,6 +80,8 @@ type Sale = {
   customerName?: string;
   customerAddress?: string;
   customerTrn?: string;
+  customerPhone?: string;
+  paymentStatus?: string;
   items: { productId: string; name: string; quantity: number; price: number }[];
 };
 type Merchant = {
@@ -139,6 +141,17 @@ type State = {
   expenses: Expense[];
   zReports: ZReport[];
 };
+type ParkedCart = {
+  id: string;
+  label: string;
+  savedAt: string;
+  emirate: string;
+  discount: number;
+  customerName: string;
+  customerPhone: string;
+  customerTrn: string;
+  items: { product: Product; quantity: number }[];
+};
 
 type CategoryGroup = {
   id: string;
@@ -156,7 +169,8 @@ const UAE_EMIRATES = [
   "Fujairah",
 ];
 
-const categoriesStorageKey = "mewi-categories";
+const categoriesStorageKey = "mussie-shop-categories";
+const PARKED_CARTS_KEY = "mussie-shop-parked-carts";
 
 const defaultCategories: CategoryGroup[] = [
   {
@@ -190,6 +204,23 @@ function loadCategories(): CategoryGroup[] {
 
 function saveCategories(list: CategoryGroup[]) {
   localStorage.setItem(categoriesStorageKey, JSON.stringify(list));
+}
+
+function loadParkedCarts(): ParkedCart[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PARKED_CARTS_KEY) || "null");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveParkedCarts(list: ParkedCart[]) {
+  try {
+    localStorage.setItem(PARKED_CARTS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const formatAmount = (n: number) =>
@@ -541,16 +572,16 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [language, setLanguage] = useState<Language>(
-    () => (localStorage.getItem("debre-mewi-language") as Language) || "en",
+    () => (localStorage.getItem("mussie-shop-language") as Language) || "en",
   );
 
   useEffect(() => {
-    document.title = "Debre Mewi · Shop Management";
+    document.title = "Mussie Shop · Shop Management";
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = language === "am" ? "am" : "en";
-    localStorage.setItem("debre-mewi-language", language);
+    localStorage.setItem("mussie-shop-language", language);
   }, [language]);
 
   useEffect(() => {
@@ -718,7 +749,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-display text-[20px] leading-none">
-                Mewi General Trading LLC
+                Mussie Shop
               </div>
               <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
                 {t("Shop management")}
@@ -978,7 +1009,15 @@ export default function App() {
                 notify={setToast}
               />
             )}
-            {screen === "history" && <ActivityHistory data={data} />}
+            {screen === "history" && (
+              <ActivityHistory
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
             {screen === "staff" && (
               <StaffAccounts
                 data={data}
@@ -1103,7 +1142,7 @@ function LoginPage({
               </div>
               <div className="min-w-0">
                 <div className="truncate font-display text-base leading-tight">
-                  Mewi General Trading LLC
+                  Mussie Shop
                 </div>
                 <div className="mt-0.5 text-[10px] uppercase tracking-[.18em] text-white/50">
                   Shop management
@@ -1142,7 +1181,7 @@ function LoginPage({
           </div>
           <div>
             <div className="font-display text-2xl leading-none">
-              Mewi General Trading LLC
+              Mussie Shop
             </div>
             <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
               Shop management
@@ -1160,7 +1199,7 @@ function LoginPage({
             የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::
           </p>
         </div>
-        <div className="text-xs text-white/40">Mewi General Trading LLC</div>
+        <div className="text-xs text-white/40">Mussie Shop</div>
       </div>
 
       <div className="relative -mt-8 flex flex-1 flex-col items-center justify-between px-5 pb-8 lg:mt-0 lg:justify-center lg:p-6">
@@ -1221,7 +1260,7 @@ function LoginPage({
         </form>
 
         <p className="mt-6 text-center text-[11px] text-[#94a3b8] lg:hidden">
-          Mewi General Trading LLC · Dubai
+          Mussie Shop · Dubai
         </p>
 
         {toast && (
@@ -2593,7 +2632,7 @@ function Receiving({
             {label && (
               <div className="label-preview">
                 <div className="text-[10px] uppercase tracking-widest">
-                  Mewi General Trading LLC
+                  Mussie Shop
                 </div>
                 <strong>{label.name}</strong>
                 <span>
@@ -3497,14 +3536,54 @@ function Cashier({
     [],
   );
   const [discount, setDiscount] = useState(0);
-  const [method, setMethod] = useState<"Cash" | "Card">("Card");
+  const [method, setMethod] = useState<"Cash" | "Card" | "Credit" | "Split">(
+    "Card",
+  );
+  const [cashReceived, setCashReceived] = useState("");
+  const [lastTender, setLastTender] = useState<{
+    tendered: number;
+    change: number;
+  } | null>(null);
+  const [splitCash, setSplitCash] = useState("");
   const [emirate, setEmirate] = useState("Dubai");
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [showB2B, setShowB2B] = useState(false);
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerTrn, setCustomerTrn] = useState("");
+
+  // Parked / Hold Orders (persisted in localStorage across screen switches)
+  const [parkedCarts, setParkedCarts] = useState<ParkedCart[]>(() =>
+    loadParkedCarts(),
+  );
+  const [showParkedModal, setShowParkedModal] = useState(false);
+
+  function updateParkedCarts(
+    updater: ParkedCart[] | ((prev: ParkedCart[]) => ParkedCart[]),
+  ) {
+    setParkedCarts((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      saveParkedCarts(next);
+      return next;
+    });
+  }
+
+  // Sales Returns & Credit Notes
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnSearch, setReturnSearch] = useState("");
+  const [selectedReturnSale, setSelectedReturnSale] = useState<Sale | null>(
+    null,
+  );
+  const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
+  const [returnReason, setReturnReason] = useState("");
+  const [submittingReturn, setSubmittingReturn] = useState(false);
+
+  // Manager / Owner Payment Correction inside Daily Sales
+  const [editingSalePayment, setEditingSalePayment] = useState<Sale | null>(
+    null,
+  );
 
   const todayKey = (() => {
     const d = new Date();
@@ -3522,6 +3601,12 @@ function Cashier({
   const [zNotes, setZNotes] = useState("");
   const [closingDay, setClosingDay] = useState(false);
   const [activeZReport, setActiveZReport] = useState<ZReport | null>(null);
+
+  const canCorrectPayment =
+    role === "owner" ||
+    role === "manager" ||
+    permissions.viewFinancials ||
+    permissions.manageExpenses;
 
   const salesForDate = data.sales.filter((s) => {
     const d = new Date(s.at);
@@ -3586,8 +3671,64 @@ function Cashier({
     else notify("No item found for that barcode");
   }
 
+  function parkCurrentCart() {
+    if (!cart.length) return notify("Cart is empty");
+    const label =
+      customerName.trim() ||
+      `Order #${parkedCarts.length + 1} (${cart.reduce((n, x) => n + x.quantity, 0)} items)`;
+    updateParkedCarts((prev) => [
+      {
+        id: `HOLD-${Date.now().toString().slice(-4)}`,
+        label,
+        savedAt: new Date().toISOString(),
+        emirate,
+        discount,
+        customerName,
+        customerPhone,
+        customerTrn,
+        items: cart,
+      },
+      ...prev,
+    ]);
+    setCart([]);
+    setDiscount(0);
+    setCashReceived("");
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerTrn("");
+    notify(`Order parked (${label})`);
+  }
+
+  function resumeParkedCart(held: ParkedCart) {
+    setCart(held.items);
+    setEmirate(held.emirate);
+    setDiscount(held.discount);
+    setCustomerName(held.customerName);
+    setCustomerPhone(held.customerPhone);
+    setCustomerTrn(held.customerTrn);
+    updateParkedCarts((prev) => prev.filter((p) => p.id !== held.id));
+    setShowParkedModal(false);
+    notify(`Resumed ${held.label}`);
+  }
+
   const subtotal = cart.reduce((n, x) => n + x.product.price * x.quantity, 0);
-  const total = subtotal * (1 - discount / 100);
+  const total = Math.round(subtotal * (1 - discount / 100) * 100) / 100;
+
+  const cashTenderedNum = Number(cashReceived) || 0;
+  const changeDue = Math.max(
+    0,
+    Math.round((cashTenderedNum - total) * 100) / 100,
+  );
+  const cashShortBy =
+    cashReceived !== "" && cashTenderedNum < total
+      ? Math.round((total - cashTenderedNum) * 100) / 100
+      : 0;
+
+  const splitCashNum = Math.min(total, Math.max(0, Number(splitCash) || 0));
+  const splitCardNum = Math.max(
+    0,
+    Math.round((total - splitCashNum) * 100) / 100,
+  );
 
   async function checkout() {
     if (!cart.length) return;
@@ -3597,6 +3738,17 @@ function Cashier({
       vatRate > 0
         ? Math.round((total - total / (1 + vatRate / 100)) * 100) / 100
         : 0;
+
+    if (method === "Cash" && cashReceived !== "" && cashTenderedNum < total) {
+      return notify(
+        `Cash received is short by AED ${(total - cashTenderedNum).toFixed(2)}`,
+      );
+    }
+
+    if (method === "Credit" && !customerName.trim()) {
+      setShowB2B(true);
+      return notify("Enter customer name for a Credit sale");
+    }
 
     if (total > 10000 && (!customerName.trim() || customerTrn.length !== 15)) {
       setShowB2B(true);
@@ -3618,28 +3770,40 @@ function Cashier({
           method,
           emirate,
           vatAmount,
+          paymentStatus: method === "Credit" ? "open" : "paid",
           customerName,
+          customerPhone,
           customerAddress,
           customerTrn,
         }),
       });
       onData(result.state);
+      if (method === "Cash" && cashTenderedNum > 0) {
+        setLastTender({ tendered: cashTenderedNum, change: changeDue });
+      } else {
+        setLastTender(null);
+      }
       setReceipt(result.receipt);
       setCart([]);
       setDiscount(0);
+      setCashReceived("");
+      setSplitCash("");
       setCustomerName("");
+      setCustomerPhone("");
       setCustomerAddress("");
       setCustomerTrn("");
       setShowB2B(false);
+      const opensDrawer =
+        method === "Cash" || (method === "Split" && splitCashNum > 0);
       if (hw.receiptPrinter) {
         try {
           let printed = false;
           let drawerOpened = false;
           if (hw.autoPrintReceipt) {
-            await printReceipt(result.receipt, hw, method === "Cash");
+            await printReceipt(result.receipt, hw, opensDrawer);
             printed = true;
-            drawerOpened = method === "Cash" && hw.autoOpenDrawer;
-          } else if (method === "Cash" && hw.autoOpenDrawer) {
+            drawerOpened = opensDrawer && hw.autoOpenDrawer;
+          } else if (opensDrawer && hw.autoOpenDrawer) {
             await openCashDrawer(hw);
             drawerOpened = true;
           }
@@ -3662,6 +3826,48 @@ function Cashier({
       notify((e as Error).message);
     } finally {
       setPaying(false);
+    }
+  }
+
+  async function submitReturn(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedReturnSale) return;
+    const items = selectedReturnSale.items
+      .map((item) => ({
+        productId: item.productId,
+        name: item.name,
+        price: item.price,
+        quantity: Math.min(
+          item.quantity,
+          Math.max(0, Number(returnQtys[item.productId] || 0)),
+        ),
+      }))
+      .filter((i) => i.quantity > 0);
+
+    if (!items.length) {
+      return notify("Enter at least 1 quantity to return");
+    }
+
+    setSubmittingReturn(true);
+    try {
+      const res = await request("/returns", role, {
+        method: "POST",
+        body: JSON.stringify({
+          originalSaleId: selectedReturnSale.id,
+          items,
+          reason: returnReason,
+        }),
+      });
+      onData(res.state);
+      setShowReturnModal(false);
+      setSelectedReturnSale(null);
+      setReturnQtys({});
+      setReturnReason("");
+      notify(`Credit Note ${res.creditNote.id} issued and stock restored`);
+    } catch (err) {
+      notify((err as Error).message);
+    } finally {
+      setSubmittingReturn(false);
     }
   }
 
@@ -3690,7 +3896,7 @@ function Cashier({
   }
 
   return (
-    <div className="mx-auto grid max-w-[1400px] gap-5 xl:grid-cols-[1fr_420px]">
+    <div className="mx-auto grid max-w-[1400px] gap-5 xl:grid-cols-[1fr_430px]">
       <section>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -3713,6 +3919,25 @@ function Cashier({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setShowParkedModal(true)}
+              className="secondary-button"
+            >
+              Held orders ({parkedCarts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReturnSearch("");
+                setSelectedReturnSale(null);
+                setReturnQtys({});
+                setShowReturnModal(true);
+              }}
+              className="secondary-button"
+            >
+              Return / Credit note
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -3800,12 +4025,26 @@ function Cashier({
               {cart.reduce((n, x) => n + x.quantity, 0)} items · {emirate}
             </p>
           </div>
-          <button
-            onClick={() => setCart([])}
-            className="text-xs text-[#b45b43]"
-          >
-            Clear all
-          </button>
+          <div className="flex items-center gap-3">
+            {cart.length > 0 && (
+              <button
+                type="button"
+                onClick={parkCurrentCart}
+                className="text-xs font-semibold text-[#15803d] hover:underline"
+              >
+                Hold order
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setCart([]);
+                setCashReceived("");
+              }}
+              className="text-xs text-[#b45b43]"
+            >
+              Clear all
+            </button>
+          </div>
         </div>
         <div className="flex-1 space-y-1 overflow-y-auto p-3">
           {cart.length === 0 ? (
@@ -3919,28 +4158,125 @@ function Cashier({
               <Money value={total} />
             </span>
           </div>
-          <div className="mb-3 grid grid-cols-2 gap-2">
+
+          <div className="mb-3 grid grid-cols-4 gap-1.5">
             <button
+              type="button"
               onClick={() => setMethod("Cash")}
-              className={`payment-button ${method === "Cash" ? "active" : ""}`}
+              className={`payment-button px-2! text-xs! ${method === "Cash" ? "active" : ""}`}
             >
-              <Icon name="cash" /> Cash
+              <Icon name="cash" size={15} /> Cash
             </button>
             <button
+              type="button"
               onClick={() => setMethod("Card")}
-              className={`payment-button ${method === "Card" ? "active" : ""}`}
+              className={`payment-button px-2! text-xs! ${method === "Card" ? "active" : ""}`}
             >
-              <Icon name="card" /> Card
+              <Icon name="card" size={15} /> Card
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod("Credit");
+                setShowB2B(true);
+              }}
+              className={`payment-button px-2! text-xs! ${method === "Credit" ? "active" : ""}`}
+            >
+              Credit
+            </button>
+            <button
+              type="button"
+              onClick={() => setMethod("Split")}
+              className={`payment-button px-2! text-xs! ${method === "Split" ? "active" : ""}`}
+            >
+              Split
             </button>
           </div>
+
+          {method === "Cash" && total > 0 && (
+            <div className="mb-3 rounded-xl border border-[#e2e8f0] bg-white p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="field-label flex-1">
+                  Cash received (AED)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={cashReceived}
+                    onChange={(e) => setCashReceived(e.target.value)}
+                    placeholder={total.toFixed(2)}
+                  />
+                </label>
+                <div className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-right">
+                  <div className="text-[10px] font-bold uppercase text-[#15803d]">
+                    Change to return
+                  </div>
+                  <div className="mt-0.5 font-display text-lg font-bold text-[#166534]">
+                    AED {changeDue.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCashReceived(total.toFixed(2))}
+                  className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#22c55e]"
+                >
+                  Exact
+                </button>
+                {[50, 100, 200, 500, 1000].map((bill) => (
+                  <button
+                    key={bill}
+                    type="button"
+                    onClick={() => setCashReceived(String(bill))}
+                    className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#22c55e]"
+                  >
+                    {bill}
+                  </button>
+                ))}
+              </div>
+
+              {cashShortBy > 0 && (
+                <p className="mt-2 font-semibold text-[#dc2626]">
+                  Short by AED {cashShortBy.toFixed(2)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {method === "Split" && (
+            <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-[#e2e8f0] bg-white p-3 text-xs">
+              <label className="field-label">
+                Cash part (AED)
+                <input
+                  type="number"
+                  min="0"
+                  max={total}
+                  step="0.01"
+                  value={splitCash}
+                  onChange={(e) => setSplitCash(e.target.value)}
+                  placeholder="0.00"
+                />
+              </label>
+              <div className="rounded-lg bg-[#f8fafc] p-2.5">
+                <div className="text-[10px] font-bold uppercase text-[#64748b]">
+                  Card balance
+                </div>
+                <div className="mt-1 text-sm font-bold text-[#0f172a]">
+                  AED {splitCardNum.toFixed(2)}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="mb-3">
             <button
               type="button"
               onClick={() => setShowB2B((v) => !v)}
               className="text-xs font-semibold text-[#15803d] hover:underline"
             >
-              {showB2B ? "− Hide" : "+ Add"} B2B Customer / TRN (Full Tax
-              Invoice)
+              {showB2B ? "− Hide" : "+ Add"} Customer / Credit / B2B TRN
             </button>
             {showB2B && (
               <div className="mt-2 space-y-2 rounded-xl border border-[#e2e8f0] bg-white p-3">
@@ -3948,7 +4284,17 @@ function Cashier({
                   className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 text-xs"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Customer / Company Name"
+                  placeholder={
+                    method === "Credit"
+                      ? "Customer Name (required for Credit)"
+                      : "Customer / Company Name"
+                  }
+                />
+                <input
+                  className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 text-xs"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="Customer Phone (optional)"
                 />
                 <input
                   className="w-full rounded-lg border border-[#dce1d9] px-2.5 py-1.5 text-xs"
@@ -3963,7 +4309,7 @@ function Cashier({
                   onChange={(e) =>
                     setCustomerTrn(e.target.value.replace(/\D/g, ""))
                   }
-                  placeholder="Customer 15-digit TRN"
+                  placeholder="Customer 15-digit TRN (for B2B)"
                 />
               </div>
             )}
@@ -3975,6 +4321,10 @@ function Cashier({
           >
             {paying ? (
               "Processing…"
+            ) : method === "Credit" ? (
+              <>
+                Record Credit <Money value={total} /> <Icon name="arrow" />
+              </>
             ) : (
               <>
                 Charge <Money value={total} /> <Icon name="arrow" />
@@ -3983,6 +4333,206 @@ function Cashier({
           </button>
         </div>
       </aside>
+
+      {showParkedModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">Register queue</p>
+                <h3 className="font-display text-2xl">Held orders</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowParkedModal(false)}
+                className="icon-button text-lg"
+              >
+                ×
+              </button>
+            </div>
+            {parkedCarts.length ? (
+              <div className="divide-y divide-[#f1f5f9]">
+                {parkedCarts.map((held) => (
+                  <div
+                    key={held.id}
+                    className="flex items-center justify-between py-3"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold">{held.label}</div>
+                      <div className="text-xs text-[#64748b]">
+                        {dateTime(held.savedAt)} ·{" "}
+                        <Money
+                          value={held.items.reduce(
+                            (n, x) => n + x.product.price * x.quantity,
+                            0,
+                          )}
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => resumeParkedCart(held)}
+                      className="primary-button py-1.5! text-xs!"
+                    >
+                      Resume
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="py-8 text-center text-xs text-[#94a3b8]">
+                No orders currently on hold.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showReturnModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <div className="my-6 w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">UAE FTA Credit Note</p>
+                <h3 className="font-display text-2xl">Sales return</h3>
+                <p className="mt-1 text-xs text-[#64748b]">
+                  Select a receipt to restock returned items and reverse VAT.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                className="icon-button text-lg"
+              >
+                ×
+              </button>
+            </div>
+
+            {!selectedReturnSale ? (
+              <div>
+                <input
+                  autoFocus
+                  className="search-input mb-3"
+                  value={returnSearch}
+                  onChange={(e) => setReturnSearch(e.target.value)}
+                  placeholder="Search receipt # (e.g. R-2049) or customer name…"
+                />
+                <div className="max-h-72 divide-y divide-[#f1f5f9] overflow-y-auto rounded-xl border border-[#e2e8f0]">
+                  {data.sales
+                    .filter(
+                      (s) =>
+                        s.total > 0 &&
+                        `${s.id} ${s.customerName || ""} ${s.cashier}`
+                          .toLowerCase()
+                          .includes(returnSearch.toLowerCase()),
+                    )
+                    .slice(0, 12)
+                    .map((s) => (
+                      <button
+                        type="button"
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedReturnSale(s);
+                          const init: Record<string, number> = {};
+                          s.items.forEach((i) => {
+                            init[i.productId] = 0;
+                          });
+                          setReturnQtys(init);
+                        }}
+                        className="flex w-full items-center justify-between p-3 text-left text-xs hover:bg-[#f8fafc]"
+                      >
+                        <div>
+                          <span className="font-bold text-[#0f172a]">
+                            {s.id}
+                          </span>{" "}
+                          · {dateTime(s.at)}
+                          {s.customerName && ` · ${s.customerName}`}
+                        </div>
+                        <span className="font-semibold">
+                          <Money value={s.total} />
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={submitReturn}>
+                <div className="mb-3 flex items-center justify-between rounded-xl bg-[#f8fafc] p-3 text-xs">
+                  <span>
+                    Receipt <strong>{selectedReturnSale.id}</strong> · Paid via{" "}
+                    {selectedReturnSale.method}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedReturnSale(null)}
+                    className="font-semibold text-[#15803d]"
+                  >
+                    Change receipt
+                  </button>
+                </div>
+
+                <div className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0]">
+                  {selectedReturnSale.items.map((item) => (
+                    <div
+                      key={item.productId}
+                      className="flex items-center justify-between p-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold">{item.name}</div>
+                        <div className="text-[#64748b]">
+                          Sold: {item.quantity} × <Money value={item.price} />
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2">
+                        <span>Return qty:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={item.quantity}
+                          value={returnQtys[item.productId] ?? 0}
+                          onChange={(e) =>
+                            setReturnQtys({
+                              ...returnQtys,
+                              [item.productId]: Number(e.target.value),
+                            })
+                          }
+                          className="w-16 rounded-lg border border-[#cbd5e1] px-2 py-1 text-right"
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+
+                <label className="field-label mt-3">
+                  Return reason
+                  <input
+                    required
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    placeholder="e.g. Wrong size / Exchange / Defective"
+                  />
+                </label>
+
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReturnModal(false)}
+                    className="secondary-button flex-1 justify-center"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={submittingReturn}
+                    className="primary-button flex-1 justify-center"
+                  >
+                    {submittingReturn ? "Issuing…" : "Issue Credit Note"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {showSalesLog && (
         <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
@@ -4072,7 +4622,14 @@ function Cashier({
                           <span className="font-semibold text-[#0f172a]">
                             {s.id}
                           </span>
-                          <span className="badge">{s.method}</span>
+                          <span
+                            className={`badge ${
+                              s.method === "Credit" ? "danger" : ""
+                            }`}
+                          >
+                            {s.method}
+                            {s.paymentStatus === "open" ? " (Unpaid)" : ""}
+                          </span>
                           {s.emirate && (
                             <span className="text-[11px] text-[#64748b]">
                               {s.emirate}
@@ -4081,19 +4638,35 @@ function Cashier({
                         </div>
                         <div className="mt-1 text-xs text-[#64748b]">
                           {dateTime(s.at)} · {s.cashier} ·{" "}
-                          {s.items.reduce((n, i) => n + i.quantity, 0)} items
+                          {s.items.reduce(
+                            (n, i) => n + Math.abs(i.quantity),
+                            0,
+                          )}{" "}
+                          items
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2">
                         <span className="font-semibold text-[#0f172a]">
                           <Money value={s.total} />
                         </span>
+                        {canCorrectPayment && s.total > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingSalePayment(s)}
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                          >
+                            Edit pay
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setReceipt(s)}
+                          onClick={() => {
+                            setLastTender(null);
+                            setReceipt(s);
+                          }}
                           className="secondary-button py-1.5! text-xs!"
                         >
-                          <Icon name="printer" size={15} /> View / Reprint
+                          <Icon name="printer" size={15} /> View
                         </button>
                       </div>
                     </div>
@@ -4122,6 +4695,16 @@ function Cashier({
         </div>
       )}
 
+      {editingSalePayment && (
+        <EditSalePaymentModal
+          sale={editingSalePayment}
+          role={role}
+          onClose={() => setEditingSalePayment(null)}
+          onData={onData}
+          notify={notify}
+        />
+      )}
+
       {showZModal &&
         (() => {
           const hw = loadHardwareSettings();
@@ -4144,7 +4727,10 @@ function Cashier({
             .filter((s) => s.method === "Cash")
             .reduce((sum, s) => sum + s.total, 0);
           const cardSales = zScopedSales
-            .filter((s) => s.method !== "Cash")
+            .filter((s) => s.method === "Card")
+            .reduce((sum, s) => sum + s.total, 0);
+          const creditSales = zScopedSales
+            .filter((s) => s.method === "Credit")
             .reduce((sum, s) => sum + s.total, 0);
           const expectedCash =
             (Number(openingFloat) || 0) +
@@ -4205,7 +4791,7 @@ function Cashier({
               try {
                 await printZReport(res.report, hw);
               } catch {
-                // Local printer optional; preview modal opens
+                // Local printer optional
               }
             } catch (err) {
               notify((err as Error).message);
@@ -4239,7 +4825,6 @@ function Cashier({
                     type="button"
                     onClick={() => setShowZModal(false)}
                     className="icon-button text-lg"
-                    aria-label="Close"
                   >
                     ×
                   </button>
@@ -4296,6 +4881,12 @@ function Cashier({
                     label="Card sales"
                     value={<Money value={cardSales} />}
                   />
+                  {creditSales > 0 && (
+                    <Summary
+                      label="Credit sales (unpaid)"
+                      value={<Money value={creditSales} />}
+                    />
+                  )}
                   <Summary
                     label="Output VAT"
                     value={<Money value={vatCollected} />}
@@ -4493,7 +5084,7 @@ function Cashier({
                 : receipt.total - receipt.total / (1 + hw.vatRate / 100)
               : 0;
           const totalUnits = receipt.items.reduce(
-            (sum, i) => sum + i.quantity,
+            (sum, i) => sum + Math.abs(i.quantity),
             0,
           );
           const formattedDate = new Intl.DateTimeFormat("en-GB", {
@@ -4510,7 +5101,7 @@ function Cashier({
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#fcfcfc] p-4 font-mono text-[12px] leading-relaxed text-[#0f172a]">
                   <div className="text-center">
                     <div className="text-base font-bold tracking-wider">
-                      {hw.shopName || "DEBRE MEWI"}
+                      {hw.shopName || "Mussie Shop"}
                     </div>
                     {hw.shopAddress && (
                       <div className="text-[11px] text-[#475569]">
@@ -4528,11 +5119,13 @@ function Cashier({
                       </div>
                     )}
                     <div className="mt-1 text-[11px] font-bold tracking-widest">
-                      {hw.showVat
-                        ? receipt.customerTrn
-                          ? "FULL TAX INVOICE"
-                          : "TAX INVOICE"
-                        : "SALES RECEIPT"}
+                      {receipt.total < 0
+                        ? "TAX CREDIT NOTE"
+                        : hw.showVat
+                          ? receipt.customerTrn
+                            ? "FULL TAX INVOICE"
+                            : "TAX INVOICE"
+                          : "SALES RECEIPT"}
                     </div>
                   </div>
 
@@ -4553,7 +5146,10 @@ function Cashier({
                     </div>
                     <div className="flex justify-between">
                       <span>Payment:</span>
-                      <span>{receipt.method}</span>
+                      <span>
+                        {receipt.method}
+                        {receipt.paymentStatus === "open" ? " (UNPAID)" : ""}
+                      </span>
                     </div>
                     {receipt.emirate && (
                       <div className="flex justify-between">
@@ -4642,6 +5238,21 @@ function Cashier({
                     <span>TOTAL:</span>
                     <span>AED {receipt.total.toFixed(2)}</span>
                   </div>
+
+                  {receipt.method === "Cash" &&
+                    lastTender &&
+                    lastTender.tendered > 0 && (
+                      <div className="mt-2 space-y-0.5 text-[11px] text-[#475569]">
+                        <div className="flex justify-between">
+                          <span>Cash Tendered:</span>
+                          <span>AED {lastTender.tendered.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-[#0f172a]">
+                          <span>Change Returned:</span>
+                          <span>AED {lastTender.change.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    )}
 
                   <div className="my-2.5 border-t-2 border-[#0f172a]" />
 
@@ -5378,7 +5989,6 @@ function Merchants({
         </div>
       </div>
 
-      {/* Merchant Detail Drawer / Modal */}
       {selectedMerchant && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-[#0f172a]/50 backdrop-blur-xs"
@@ -5696,10 +6306,127 @@ function Merchants({
   );
 }
 
-function ActivityHistory({ data }: { data: State }) {
+function EditSalePaymentModal({
+  sale,
+  role,
+  onClose,
+  onData,
+  notify,
+}: {
+  sale: Sale;
+  role: Role;
+  onClose: () => void;
+  onData: (d: State) => void;
+  notify: (msg: string) => void;
+}) {
+  const [nextMethod, setNextMethod] = useState<"Cash" | "Card" | "Credit">(
+    (sale.method as "Cash" | "Card" | "Credit") || "Cash",
+  );
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function saveChange(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const result = await request(`/sales/${sale.id}/payment`, role, {
+        method: "PUT",
+        body: JSON.stringify({
+          method: nextMethod,
+          paymentStatus: nextMethod === "Credit" ? "open" : "paid",
+          reason: reason.trim() || "Payment method corrected",
+        }),
+      });
+      onData(result.state);
+      notify(`Updated ${sale.id} to ${nextMethod}`);
+      onClose();
+    } catch (err) {
+      notify((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={saveChange}
+        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <p className="eyebrow">Manager / Owner correction</p>
+        <h3 className="font-display text-2xl">Change payment type</h3>
+        <p className="mt-1 text-xs text-[#64748b]">
+          Receipt <strong>{sale.id}</strong> · Total{" "}
+          <strong>{moneyText(sale.total)}</strong>
+        </p>
+
+        <div className="mt-4 space-y-3">
+          <label className="field-label">
+            Payment method
+            <select
+              value={nextMethod}
+              onChange={(e) =>
+                setNextMethod(e.target.value as "Cash" | "Card" | "Credit")
+              }
+            >
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Credit">Credit (Unpaid customer balance)</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Reason / note (optional)
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Cashier tapped Card instead of Cash"
+            />
+          </label>
+        </div>
+
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="secondary-button flex-1 justify-center"
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            className="primary-button flex-1 justify-center"
+          >
+            {saving ? "Saving…" : "Save payment"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ActivityHistory({
+  data,
+  role,
+  permissions,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  permissions: StaffPermissions;
+  onData: (d: State) => void;
+  notify: (msg: string) => void;
+}) {
   const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
+
+  const canCorrectPayment =
+    role === "owner" ||
+    role === "manager" ||
+    permissions.viewFinancials ||
+    permissions.manageExpenses;
 
   const types = [
     "All",
@@ -5761,50 +6488,71 @@ function ActivityHistory({ data }: { data: State }) {
                 <th>Details</th>
                 <th>Staff member</th>
                 <th className="text-right">Amount</th>
+                {canCorrectPayment && <th />}
               </tr>
             </thead>
             <tbody>
-              {entries.map((h) => (
-                <tr key={h.id}>
-                  <td>
-                    <span
-                      className={`badge ${
-                        h.type === "Receiving" || h.type === "Z-Report"
-                          ? "success"
-                          : h.type === "Payment" || h.type === "Merchant"
-                            ? "purple"
-                            : h.type === "Adjustment" || h.type === "Deleted"
-                              ? "danger"
-                              : ""
-                      }`}
-                    >
-                      {h.type}
-                    </span>
-                  </td>
-                  <td>{dateTime(h.at)}</td>
-                  <td>
-                    <div className="font-semibold">{h.title}</div>
-                    <div className="text-xs text-[#858d86]">{h.detail}</div>
-                  </td>
-                  <td>
-                    <div className="flex items-center gap-2">
-                      <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
-                        {(h.actor || "System")
-                          .split(" ")
-                          .map((part) => part[0])
-                          .slice(0, 2)
-                          .join("")}
+              {entries.map((h) => {
+                const receiptMatch = /^Receipt (R-\d+)/.exec(h.title);
+                const matchedSale = receiptMatch
+                  ? data.sales.find((s) => s.id === receiptMatch[1])
+                  : undefined;
+
+                return (
+                  <tr key={h.id}>
+                    <td>
+                      <span
+                        className={`badge ${
+                          h.type === "Receiving" || h.type === "Z-Report"
+                            ? "success"
+                            : h.type === "Payment" || h.type === "Merchant"
+                              ? "purple"
+                              : h.type === "Adjustment" || h.type === "Deleted"
+                                ? "danger"
+                                : ""
+                        }`}
+                      >
+                        {h.type}
                       </span>
-                      <span className="text-xs font-medium">
-                        {h.actor || "System"}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="text-right font-semibold">
-                    {h.amount ? <Money value={h.amount} /> : "—"}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>{dateTime(h.at)}</td>
+                    <td>
+                      <div className="font-semibold">{h.title}</div>
+                      <div className="text-xs text-[#858d86]">{h.detail}</div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
+                          {(h.actor || "System")
+                            .split(" ")
+                            .map((part) => part[0])
+                            .slice(0, 2)
+                            .join("")}
+                        </span>
+                        <span className="text-xs font-medium">
+                          {h.actor || "System"}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="text-right font-semibold">
+                      {h.amount ? <Money value={h.amount} /> : "—"}
+                    </td>
+                    {canCorrectPayment && (
+                      <td className="text-right">
+                        {matchedSale && matchedSale.total > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingSale(matchedSale)}
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                          >
+                            Edit payment
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {!entries.length && (
@@ -5814,6 +6562,16 @@ function ActivityHistory({ data }: { data: State }) {
           )}
         </div>
       </div>
+
+      {editingSale && (
+        <EditSalePaymentModal
+          sale={editingSale}
+          role={role}
+          onClose={() => setEditingSale(null)}
+          onData={onData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 }
@@ -6045,7 +6803,7 @@ function HardwareSetup({
                     onChange={(e) =>
                       setSettings({ ...settings, shopName: e.target.value })
                     }
-                    placeholder="Mewi General Trading LLC"
+                    placeholder="Mussie Shop"
                   />
                 </label>
                 <label className="field-label">

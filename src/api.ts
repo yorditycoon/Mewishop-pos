@@ -89,6 +89,7 @@ export type ZReport = {
   cashVariance: number;
   notes?: string;
 };
+
 export function defaultPermissionsForRole(role: Role): StaffPermissions {
   if (role === "owner" || role === "manager") {
     return {
@@ -216,6 +217,8 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     id: z.id,
     zNumber: z.z_number,
     reportDate: z.report_date,
+    reportScope: z.report_scope === "shift" ? "shift" : "day",
+    cashierName: z.cashier_name || undefined,
     closedAt: z.closed_at,
     closedBy: z.closed_by,
     registerId: z.register_id || "Register 01",
@@ -416,12 +419,10 @@ export async function supabaseRequest(
   const body = options?.body ? JSON.parse(String(options.body)) : {};
   const perms = activePermissions || defaultPermissionsForRole(role);
 
-  // 1. GET /state
   if (path === "/state" && method === "GET") {
     return loadState(role, perms);
   }
 
-  // 2. POST /login
   if (path === "/login" && method === "POST") {
     const email = String(body.email || "")
       .trim()
@@ -480,7 +481,6 @@ export async function supabaseRequest(
     return { state: await loadState(userRole, permissions), user };
   }
 
-  // 3. POST /receiving
   if (path === "/receiving" && method === "POST") {
     if (!perms.screens.includes("receiving")) {
       throw new Error("Receiving access required");
@@ -557,7 +557,6 @@ export async function supabaseRequest(
     return loadState(role, perms);
   }
 
-  // 4. POST /checkout
   if (path === "/checkout" && method === "POST") {
     if (!perms.screens.includes("cashier")) {
       throw new Error("Point of sale access required");
@@ -617,7 +616,18 @@ export async function supabaseRequest(
     const vatAmount = Math.max(0, Number(body.vatAmount) || 0);
     const profit = Math.round((total - vatAmount - cost) * 100) / 100;
     const emirate = String(body.emirate || "Dubai").trim() || "Dubai";
-    const paymentStatus = body.paymentStatus === "open" ? "open" : "paid";
+    const saleMethod =
+      body.method === "Cash"
+        ? "Cash"
+        : body.method === "Credit"
+          ? "Credit"
+          : body.method === "Split"
+            ? "Split"
+            : "Card";
+    const paymentStatus =
+      body.paymentStatus === "open" || saleMethod === "Credit"
+        ? "open"
+        : "paid";
 
     const { data: existingIds } = await supabase.from("sales").select("id");
     const maxNum = (existingIds || []).reduce((max, row) => {
@@ -629,7 +639,7 @@ export async function supabaseRequest(
       id: `R-${maxNum + 1}`,
       at: new Date().toISOString(),
       cashier: actorName,
-      method: body.method === "Cash" ? "Cash" : "Card",
+      method: saleMethod,
       emirate,
       subtotal,
       discount,
@@ -652,7 +662,7 @@ export async function supabaseRequest(
       at: sale.at,
       type: "Sale",
       title: `Receipt ${sale.id} · ${emirate}${customerName ? ` · ${customerName}` : ""}`,
-      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}${customerTrn ? ` · TRN ${customerTrn}` : ""}`,
+      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}${paymentStatus === "open" ? " (Unpaid)" : ""}${customerTrn ? ` · TRN ${customerTrn}` : ""}`,
       actor: actorName,
       amount: total,
     });
@@ -675,7 +685,6 @@ export async function supabaseRequest(
     };
   }
 
-  // 5. POST /merchants
   if (path === "/merchants" && method === "POST") {
     if (!perms.screens.includes("merchants")) {
       throw new Error("Merchant access required");
@@ -727,7 +736,6 @@ export async function supabaseRequest(
     };
   }
 
-  // 6. POST /expenses
   if (path === "/expenses" && method === "POST") {
     if (!perms.screens.includes("expenses")) {
       throw new Error("Expenses access required");
@@ -811,7 +819,6 @@ export async function supabaseRequest(
     };
   }
 
-  // 7. PUT /expenses/:id/approve
   if (
     path.startsWith("/expenses/") &&
     path.endsWith("/approve") &&
@@ -841,7 +848,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms) };
   }
 
-  // 8. DELETE /expenses/:id
   if (path.startsWith("/expenses/") && method === "DELETE") {
     if (!perms.manageExpenses) {
       throw new Error("Expense delete permission required");
@@ -867,7 +873,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms) };
   }
 
-  // 9. POST /hardware-events
   if (path === "/hardware-events" && method === "POST") {
     if (!perms.screens.includes("hardware")) {
       throw new Error("Hardware access required");
@@ -883,7 +888,6 @@ export async function supabaseRequest(
     return { ok: true };
   }
 
-  // 10. POST /staff
   if (path === "/staff" && method === "POST") {
     if (!perms.screens.includes("staff")) {
       throw new Error("Staff management access required");
@@ -941,7 +945,6 @@ export async function supabaseRequest(
     };
   }
 
-  // 11. PUT /staff/:id/permissions
   if (
     path.startsWith("/staff/") &&
     path.endsWith("/permissions") &&
@@ -984,7 +987,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms) };
   }
 
-  // 12. PUT /products/:id/price
   if (
     path.startsWith("/products/") &&
     path.endsWith("/price") &&
@@ -1024,7 +1026,6 @@ export async function supabaseRequest(
     };
   }
 
-  // 13. POST /z-reports (Close Day & Lock Z-Report)
   if (path === "/z-reports" && method === "POST") {
     if (
       !perms.screens.includes("cashier") &&
@@ -1064,6 +1065,8 @@ export async function supabaseRequest(
       id: `z${Date.now()}`,
       z_number: zNumber,
       report_date: reportDate,
+      report_scope: reportScope,
+      cashier_name: cashierName,
       closed_at: now,
       closed_by: actorName,
       register_id: "Register 01",
@@ -1092,7 +1095,7 @@ export async function supabaseRequest(
       id: `h${Date.now()}`,
       at: now,
       type: "Z-Report",
-      title: `${zNumber} closed (${reportDate})`,
+      title: `${zNumber} ${reportScope === "shift" ? `Shift (${cashierName})` : "Day Close"} (${reportDate})`,
       detail: `${row.receipt_count} receipts · Cash AED ${cashSales.toFixed(2)} · Card AED ${cardSales.toFixed(2)} · Variance AED ${cashVariance.toFixed(2)}`,
       actor: actorName,
       amount: row.total_sales,
@@ -1102,6 +1105,8 @@ export async function supabaseRequest(
       id: row.id,
       zNumber: row.z_number,
       reportDate: row.report_date,
+      reportScope,
+      cashierName,
       closedAt: row.closed_at,
       closedBy: row.closed_by,
       registerId: row.register_id,
@@ -1126,7 +1131,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms), report };
   }
 
-  // 14. POST /accounts (Create ledger in Chart of Accounts)
   if (path === "/accounts" && method === "POST") {
     if (!perms.viewFinancials) {
       throw new Error("Financial permission required to manage accounts");
@@ -1165,7 +1169,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms) };
   }
 
-  // 15. PUT /accounts/:id/opening (Update account opening balance)
   if (
     path.startsWith("/accounts/") &&
     path.endsWith("/opening") &&
@@ -1186,7 +1189,6 @@ export async function supabaseRequest(
     return { state: await loadState(role, perms) };
   }
 
-  // 16. POST /vouchers (Capital, Drawings, Supplier Payment, Rent Release, Journal)
   if (path === "/vouchers" && method === "POST") {
     if (!perms.viewFinancials) {
       throw new Error("Financial permission required to post vouchers");
@@ -1238,7 +1240,6 @@ export async function supabaseRequest(
     const { error } = await supabase.from("journal_vouchers").insert(row);
     if (error) throw new Error(error.message);
 
-    // If paying a merchant, update merchant balance & paid totals
     if (voucherType === "Payment" && merchantId) {
       const { data: m } = await supabase
         .from("merchants")
@@ -1255,7 +1256,6 @@ export async function supabaseRequest(
       }
     }
 
-    // If releasing Rent Hold to Rent Expense, log an approved indirect expense
     if (voucherType === "Rent Release") {
       await supabase.from("expenses").insert({
         id: `e${Date.now()}`,
@@ -1285,6 +1285,164 @@ export async function supabaseRequest(
     });
 
     return { state: await loadState(role, perms) };
+  }
+
+  if (
+    path.startsWith("/sales/") &&
+    path.endsWith("/payment") &&
+    method === "PUT"
+  ) {
+    if (!perms.viewFinancials && !perms.manageExpenses && role === "cashier") {
+      throw new Error(
+        "Manager or Owner permission required to edit payment method",
+      );
+    }
+    const id = path.split("/")[2];
+    const { data: existingSale } = await supabase
+      .from("sales")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (!existingSale) throw new Error("Sale receipt not found");
+
+    const nextMethod =
+      body.method === "Cash"
+        ? "Cash"
+        : body.method === "Credit"
+          ? "Credit"
+          : "Card";
+    const paymentStatus =
+      body.paymentStatus === "open" || nextMethod === "Credit"
+        ? "open"
+        : "paid";
+    const reason = String(body.reason || "Payment method corrected").trim();
+
+    const { error } = await supabase
+      .from("sales")
+      .update({ method: nextMethod, payment_status: paymentStatus })
+      .eq("id", id);
+    if (error) throw new Error(error.message);
+
+    await supabase.from("history").insert({
+      id: `h${Date.now()}`,
+      at: new Date().toISOString(),
+      type: "Adjustment",
+      title: `Payment updated on ${id}`,
+      detail: `${existingSale.method} → ${nextMethod} (${paymentStatus}) · ${reason}`,
+      actor: actorName,
+      amount: Number(existingSale.total),
+    });
+
+    return { state: await loadState(role, perms) };
+  }
+
+  if (path === "/returns" && method === "POST") {
+    if (!perms.screens.includes("cashier")) {
+      throw new Error("Point of sale access required");
+    }
+    const originalSaleId = String(body.originalSaleId || "").trim();
+    const reason = String(body.reason || "Customer return").trim();
+    const returnItems = Array.isArray(body.items) ? body.items : [];
+    if (!originalSaleId || !returnItems.length) {
+      throw new Error("Select a receipt and at least one item to return");
+    }
+
+    const { data: origSale } = await supabase
+      .from("sales")
+      .select("*")
+      .eq("id", originalSaleId)
+      .maybeSingle();
+    if (!origSale) throw new Error(`Receipt ${originalSaleId} not found`);
+
+    let refundTotal = 0;
+    let refundCost = 0;
+    const factor =
+      Number(origSale.subtotal) > 0
+        ? Number(origSale.total) / Number(origSale.subtotal)
+        : 1;
+
+    const lineItems: {
+      productId: string;
+      name: string;
+      quantity: number;
+      price: number;
+    }[] = [];
+
+    for (const r of returnItems) {
+      const qty = Math.max(1, Number(r.quantity) || 0);
+      const { data: prod } = await supabase
+        .from("products")
+        .select("*")
+        .eq("id", r.productId)
+        .maybeSingle();
+      if (prod) {
+        await supabase
+          .from("products")
+          .update({ quantity: Number(prod.quantity) + qty })
+          .eq("id", prod.id);
+        refundCost += Number(prod.cost || 0) * qty;
+      }
+      const linePrice = Number(r.price) || 0;
+      refundTotal += qty * linePrice * factor;
+      lineItems.push({
+        productId: r.productId,
+        name: r.name,
+        quantity: -qty,
+        price: linePrice,
+      });
+    }
+
+    refundTotal = Math.round(refundTotal * 100) / 100;
+    const refundVat =
+      Number(origSale.vat_amount) > 0 && Number(origSale.total) > 0
+        ? Math.round(
+            Number(origSale.vat_amount) *
+              (refundTotal / Number(origSale.total)) *
+              100,
+          ) / 100
+        : 0;
+    const refundProfit =
+      Math.round((refundTotal - refundVat - refundCost) * 100) / 100;
+
+    const cnId = `CN-${Date.now().toString().slice(-6)}`;
+    const now = new Date().toISOString();
+
+    const cnRow = {
+      id: cnId,
+      at: now,
+      cashier: actorName,
+      method: origSale.method,
+      emirate: origSale.emirate || "Dubai",
+      subtotal: -Math.round((refundTotal / (factor || 1)) * 100) / 100,
+      discount: Number(origSale.discount || 0),
+      total: -refundTotal,
+      profit: -refundProfit,
+      vat_amount: -refundVat,
+      customer_name: origSale.customer_name || null,
+      customer_address: origSale.customer_address || null,
+      customer_phone: origSale.customer_phone || null,
+      customer_trn: origSale.customer_trn || null,
+      payment_status: "paid",
+      items: lineItems,
+    };
+
+    const { error } = await supabase.from("sales").insert(cnRow);
+    if (error) throw new Error(error.message);
+
+    await supabase.from("history").insert({
+      id: `h${Date.now()}`,
+      at: now,
+      type: "Adjustment",
+      title: `Credit Note ${cnId} (Ref ${originalSaleId})`,
+      detail: `${lineItems.map((i) => `${Math.abs(i.quantity)}× ${i.name}`).join(", ")} · ${reason}`,
+      actor: actorName,
+      amount: -refundTotal,
+    });
+
+    return {
+      state: await loadState(role, perms),
+      creditNote: { ...cnRow, vatAmount: -refundVat },
+    };
   }
 
   throw new Error(`Unsupported request: ${method} ${path}`);
