@@ -72,6 +72,7 @@ export type ZReport = {
   closedAt: string;
   closedBy: string;
   registerId: string;
+  branchName?: string;
   firstReceipt?: string;
   lastReceipt?: string;
   receiptCount: number;
@@ -222,6 +223,7 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     closedAt: z.closed_at,
     closedBy: z.closed_by,
     registerId: z.register_id || "Register 01",
+    branchName: z.branch_name || "Mussie Shop",
     firstReceipt: z.first_receipt || undefined,
     lastReceipt: z.last_receipt || undefined,
     receiptCount: Number(z.receipt_count || 0),
@@ -261,6 +263,8 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     id: s.id,
     at: s.at,
     cashier: s.cashier,
+    registerId: s.register_id || "Register 01",
+    branchName: s.branch_name || "Mussie Shop",
     method: s.method,
     emirate: s.emirate || "Dubai",
     subtotal: Number(s.subtotal),
@@ -320,14 +324,9 @@ async function loadState(role: Role, permissions?: StaffPermissions) {
     amount: Number(e.amount),
     vatAmount: Number(e.vat_amount || 0),
     method: e.method,
-    classification:
-      e.classification === "asset"
-        ? ("asset" as const)
-        : ("operating" as const),
+    classification: "operating" as const,
     expenseType:
-      e.expense_type === "direct" ||
-      e.expense_type === "rent_hold" ||
-      e.expense_type === "asset"
+      e.expense_type === "direct" || e.expense_type === "rent_hold"
         ? e.expense_type
         : ("indirect" as const),
     receiptNumber: e.receipt_number || undefined,
@@ -456,7 +455,7 @@ export async function supabaseRequest(
       .eq("id", member.id);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: now,
       type: "Login",
       title: `${member.name} signed in`,
@@ -489,6 +488,7 @@ export async function supabaseRequest(
     const barcode = body.barcode || `${Date.now()}`.slice(-8);
     const unit = String(body.unit || "pcs").trim() || "pcs";
     const supplierItemcode = String(body.supplierItemcode || "").trim() || null;
+    const branchName = String(body.branchName || "Mussie Shop").trim();
 
     const { data: existing } = await supabase
       .from("products")
@@ -510,7 +510,7 @@ export async function supabaseRequest(
       if (error) throw new Error(error.message);
     } else {
       const { error } = await supabase.from("products").insert({
-        id: `p${Date.now()}`,
+        id: `p${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
         barcode,
         name: body.name,
         category: body.category,
@@ -545,11 +545,11 @@ export async function supabaseRequest(
       Math.round(netCost * (inputVatRate / 100) * 100) / 100;
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Receiving",
       title: `${merchantName} delivery${invoiceNumber ? ` · Inv ${invoiceNumber}` : ""}`,
-      detail: `${quantity} ${unit} × ${body.name} added${inputVatRate > 0 ? ` (incl. ${inputVatRate}% VAT: AED ${inputVatAmount.toFixed(2)})` : ""}`,
+      detail: `${quantity} ${unit} × ${body.name} added (${branchName})${inputVatRate > 0 ? ` (incl. ${inputVatRate}% VAT: AED ${inputVatAmount.toFixed(2)})` : ""}`,
       actor: actorName,
       amount: netCost + inputVatAmount,
     });
@@ -567,6 +567,10 @@ export async function supabaseRequest(
       throw new Error("Your account discount limit is 10%");
     }
 
+    const registerId =
+      String(body.registerId || "Register 01").trim() || "Register 01";
+    const branchName =
+      String(body.branchName || "Mussie Shop").trim() || "Mussie Shop";
     const customerName = String(body.customerName || "").trim() || null;
     const customerAddress = String(body.customerAddress || "").trim() || null;
     const customerPhone = String(body.customerPhone || "").trim() || null;
@@ -629,16 +633,17 @@ export async function supabaseRequest(
         ? "open"
         : "paid";
 
-    const { data: existingIds } = await supabase.from("sales").select("id");
-    const maxNum = (existingIds || []).reduce((max, row) => {
-      const match = /^R-(\d+)$/.exec(String(row.id || ""));
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 2048);
+    const regTag = registerId.replace(/[^A-Za-z0-9]/g, "").slice(-2) || "01";
+    const receiptId = `R-${regTag}-${Date.now().toString().slice(-6)}${Math.floor(
+      Math.random() * 90 + 10,
+    )}`;
 
     const sale = {
-      id: `R-${maxNum + 1}`,
+      id: receiptId,
       at: new Date().toISOString(),
       cashier: actorName,
+      register_id: registerId,
+      branch_name: branchName,
       method: saleMethod,
       emirate,
       subtotal,
@@ -658,17 +663,19 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: sale.at,
       type: "Sale",
-      title: `Receipt ${sale.id} · ${emirate}${customerName ? ` · ${customerName}` : ""}`,
-      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}${paymentStatus === "open" ? " (Unpaid)" : ""}${customerTrn ? ` · TRN ${customerTrn}` : ""}`,
+      title: `Receipt ${sale.id} · ${branchName} (${registerId})`,
+      detail: `${items.reduce((sum, i) => sum + i.quantity, 0)} items · ${sale.method}${paymentStatus === "open" ? " (Unpaid)" : ""}${customerName ? ` · ${customerName}` : ""}${customerTrn ? ` · TRN ${customerTrn}` : ""}`,
       actor: actorName,
       amount: total,
     });
 
     const receiptSale = {
       ...sale,
+      registerId,
+      branchName,
       vatAmount,
       customerName: customerName || undefined,
       customerAddress: customerAddress || undefined,
@@ -701,7 +708,7 @@ export async function supabaseRequest(
     }
 
     const merchant = {
-      id: `m${Date.now()}`,
+      id: `m${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       name,
       contact,
       phone,
@@ -717,7 +724,7 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Merchant",
       title: `${name} registered`,
@@ -750,18 +757,13 @@ export async function supabaseRequest(
     const now = new Date().toISOString();
     const status = perms.manageExpenses ? "approved" : "pending";
     const expenseType =
-      body.expenseType === "direct" ||
-      body.expenseType === "rent_hold" ||
-      body.expenseType === "asset"
+      body.expenseType === "direct" || body.expenseType === "rent_hold"
         ? body.expenseType
-        : body.classification === "asset"
-          ? "asset"
-          : "indirect";
-    const classification = expenseType === "asset" ? "asset" : "operating";
+        : "indirect";
     const vatAmount = Math.max(0, Number(body.vatAmount) || 0);
 
     const expenseRow = {
-      id: `e${Date.now()}`,
+      id: `e${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       date: String(body.date || now.slice(0, 10)),
       due_date: String(body.dueDate || "").trim() || null,
       description,
@@ -775,7 +777,7 @@ export async function supabaseRequest(
           : body.method === "Bank transfer"
             ? "Bank transfer"
             : "Card",
-      classification,
+      classification: "operating",
       expense_type: expenseType,
       receipt_number: String(body.receiptNumber || "").trim() || null,
       notes: String(body.notes || "").trim() || null,
@@ -788,16 +790,14 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: now,
       type:
-        expenseType === "asset"
-          ? "Asset"
-          : expenseType === "rent_hold"
-            ? "Rent Hold"
-            : expenseType === "direct"
-              ? "Direct Exp"
-              : "Expense",
+        expenseType === "rent_hold"
+          ? "Rent Hold"
+          : expenseType === "direct"
+            ? "Direct Exp"
+            : "Expense",
       title: `${description} recorded`,
       detail: `${category} · ${expenseType} · ${status}`,
       actor: actorName,
@@ -837,7 +837,7 @@ export async function supabaseRequest(
 
     await supabase.from("expenses").update({ status: "approved" }).eq("id", id);
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Approval",
       title: `${expense.description} approved`,
@@ -862,7 +862,7 @@ export async function supabaseRequest(
 
     await supabase.from("expenses").delete().eq("id", id);
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Deleted",
       title: `${expense.description} removed`,
@@ -878,7 +878,7 @@ export async function supabaseRequest(
       throw new Error("Hardware access required");
     }
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Drawer",
       title: "Cash drawer opened manually",
@@ -907,7 +907,7 @@ export async function supabaseRequest(
       throw new Error("Enter a staff name and a valid email address");
     }
 
-    const temporaryPassword = `DM${Math.floor(100000 + Math.random() * 900000)}`;
+    const temporaryPassword = `MS${Math.floor(100000 + Math.random() * 900000)}`;
     const { data: signUpData, error: signUpError } =
       await supabaseSignUpClient.auth.signUp({
         email,
@@ -918,7 +918,7 @@ export async function supabaseRequest(
     }
 
     const { error } = await supabase.from("staff").insert({
-      id: `s${Date.now()}`,
+      id: `s${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       auth_user_id: signUpData.user.id,
       name,
       username,
@@ -931,7 +931,7 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Staff",
       title: `${name} account created`,
@@ -976,7 +976,7 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Staff",
       title: `${target.name} access updated`,
@@ -1012,7 +1012,7 @@ export async function supabaseRequest(
     await supabase.from("products").update({ price: newPrice }).eq("id", id);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Price",
       title: `${product.name} price changed`,
@@ -1041,6 +1041,10 @@ export async function supabaseRequest(
     const cashierName =
       String(body.cashierName || "").trim() ||
       (reportScope === "shift" ? actorName : "All Cashiers");
+    const registerId =
+      String(body.registerId || "Register 01").trim() || "Register 01";
+    const branchName =
+      String(body.branchName || "Mussie Shop").trim() || "Mussie Shop";
 
     const { data: existingZ } = await supabase
       .from("z_reports")
@@ -1062,14 +1066,15 @@ export async function supabaseRequest(
 
     const now = new Date().toISOString();
     const row = {
-      id: `z${Date.now()}`,
+      id: `z${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       z_number: zNumber,
       report_date: reportDate,
       report_scope: reportScope,
       cashier_name: cashierName,
       closed_at: now,
       closed_by: actorName,
-      register_id: "Register 01",
+      register_id: registerId,
+      branch_name: branchName,
       first_receipt: body.firstReceipt || null,
       last_receipt: body.lastReceipt || null,
       receipt_count: Math.max(0, Number(body.receiptCount) || 0),
@@ -1092,10 +1097,10 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: now,
       type: "Z-Report",
-      title: `${zNumber} ${reportScope === "shift" ? `Shift (${cashierName})` : "Day Close"} (${reportDate})`,
+      title: `${zNumber} ${reportScope === "shift" ? `Shift (${cashierName})` : "Day Close"} · ${branchName} (${registerId})`,
       detail: `${row.receipt_count} receipts · Cash AED ${cashSales.toFixed(2)} · Card AED ${cardSales.toFixed(2)} · Variance AED ${cashVariance.toFixed(2)}`,
       actor: actorName,
       amount: row.total_sales,
@@ -1110,6 +1115,7 @@ export async function supabaseRequest(
       closedAt: row.closed_at,
       closedBy: row.closed_by,
       registerId: row.register_id,
+      branchName,
       firstReceipt: row.first_receipt || undefined,
       lastReceipt: row.last_receipt || undefined,
       receiptCount: row.receipt_count,
@@ -1144,7 +1150,7 @@ export async function supabaseRequest(
     }
 
     const row = {
-      id: `acc-${Date.now()}`,
+      id: `acc-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       code,
       name,
       group_type: groupType,
@@ -1157,7 +1163,7 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Account",
       title: `Ledger ${code} · ${name} added`,
@@ -1224,7 +1230,7 @@ export async function supabaseRequest(
     const now = new Date().toISOString();
 
     const row = {
-      id: `jv${Date.now()}`,
+      id: `jv${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       voucher_no: voucherNo,
       voucher_date: voucherDate,
       voucher_type: voucherType,
@@ -1258,7 +1264,7 @@ export async function supabaseRequest(
 
     if (voucherType === "Rent Release") {
       await supabase.from("expenses").insert({
-        id: `e${Date.now()}`,
+        id: `e${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
         date: voucherDate,
         description: narration || "Monthly shop rent recognized from Rent Hold",
         category: "Rent",
@@ -1275,7 +1281,7 @@ export async function supabaseRequest(
     }
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: now,
       type: "Voucher",
       title: `${voucherNo} · ${voucherType}`,
@@ -1324,7 +1330,7 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: new Date().toISOString(),
       type: "Adjustment",
       title: `Payment updated on ${id}`,
@@ -1342,6 +1348,10 @@ export async function supabaseRequest(
     }
     const originalSaleId = String(body.originalSaleId || "").trim();
     const reason = String(body.reason || "Customer return").trim();
+    const registerId =
+      String(body.registerId || "Register 01").trim() || "Register 01";
+    const branchName =
+      String(body.branchName || "Mussie Shop").trim() || "Mussie Shop";
     const returnItems = Array.isArray(body.items) ? body.items : [];
     if (!originalSaleId || !returnItems.length) {
       throw new Error("Select a receipt and at least one item to return");
@@ -1411,6 +1421,8 @@ export async function supabaseRequest(
       id: cnId,
       at: now,
       cashier: actorName,
+      register_id: registerId,
+      branch_name: branchName,
       method: origSale.method,
       emirate: origSale.emirate || "Dubai",
       subtotal: -Math.round((refundTotal / (factor || 1)) * 100) / 100,
@@ -1430,18 +1442,18 @@ export async function supabaseRequest(
     if (error) throw new Error(error.message);
 
     await supabase.from("history").insert({
-      id: `h${Date.now()}`,
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
       at: now,
       type: "Adjustment",
       title: `Credit Note ${cnId} (Ref ${originalSaleId})`,
-      detail: `${lineItems.map((i) => `${Math.abs(i.quantity)}× ${i.name}`).join(", ")} · ${reason}`,
+      detail: `${lineItems.map((i) => `${Math.abs(i.quantity)}× ${i.name}`).join(", ")} · ${reason} (${branchName} · ${registerId})`,
       actor: actorName,
       amount: -refundTotal,
     });
 
     return {
       state: await loadState(role, perms),
-      creditNote: { ...cnRow, vatAmount: -refundVat },
+      creditNote: { ...cnRow, registerId, branchName, vatAmount: -refundVat },
     };
   }
 

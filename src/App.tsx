@@ -70,6 +70,8 @@ type Sale = {
   id: string;
   at: string;
   cashier: string;
+  registerId?: string;
+  branchName?: string;
   method: string;
   emirate?: string;
   subtotal: number;
@@ -124,8 +126,8 @@ type Expense = {
   amount: number;
   vatAmount?: number;
   method: "Cash" | "Card" | "Bank transfer";
-  classification: "operating" | "asset";
-  expenseType?: "direct" | "indirect" | "rent_hold" | "asset";
+  classification: "operating";
+  expenseType?: "direct" | "indirect" | "rent_hold";
   receiptNumber?: string;
   notes?: string;
   status: "approved" | "pending";
@@ -169,8 +171,18 @@ const UAE_EMIRATES = [
   "Fujairah",
 ];
 
+const REGISTER_OPTIONS = [
+  "Register 01",
+  "Register 02",
+  "Register 03",
+  "Register 04",
+  "Register 05",
+];
+
 const categoriesStorageKey = "mussie-shop-categories";
-const PARKED_CARTS_KEY = "mussie-shop-parked-carts";
+const PARKED_CARTS_PREFIX = "mussie-shop-parked-carts";
+const REGISTER_STORAGE_KEY = "mussie-shop-register-id";
+const BRANCH_STORAGE_KEY = "mussie-shop-branch-name";
 
 const defaultCategories: CategoryGroup[] = [
   {
@@ -206,18 +218,62 @@ function saveCategories(list: CategoryGroup[]) {
   localStorage.setItem(categoriesStorageKey, JSON.stringify(list));
 }
 
-function loadParkedCarts(): ParkedCart[] {
+function loadRegisterId(): string {
   try {
-    const saved = JSON.parse(localStorage.getItem(PARKED_CARTS_KEY) || "null");
-    return Array.isArray(saved) ? saved : [];
+    return localStorage.getItem(REGISTER_STORAGE_KEY) || "Register 01";
+  } catch {
+    return "Register 01";
+  }
+}
+
+function saveRegisterId(regId: string) {
+  try {
+    localStorage.setItem(REGISTER_STORAGE_KEY, regId);
+  } catch {
+    // ignore
+  }
+}
+
+function loadBranchName(): string {
+  try {
+    return localStorage.getItem(BRANCH_STORAGE_KEY) || "Mussie Shop";
+  } catch {
+    return "Mussie Shop";
+  }
+}
+
+function saveBranchName(branch: string) {
+  try {
+    localStorage.setItem(BRANCH_STORAGE_KEY, branch);
+  } catch {
+    // ignore
+  }
+}
+
+function loadParkedCarts(registerId: string): ParkedCart[] {
+  try {
+    const scoped = JSON.parse(
+      localStorage.getItem(`${PARKED_CARTS_PREFIX}:${registerId}`) || "null",
+    );
+    if (Array.isArray(scoped)) return scoped;
+    if (registerId === "Register 01") {
+      const legacy = JSON.parse(
+        localStorage.getItem(PARKED_CARTS_PREFIX) || "null",
+      );
+      return Array.isArray(legacy) ? legacy : [];
+    }
+    return [];
   } catch {
     return [];
   }
 }
 
-function saveParkedCarts(list: ParkedCart[]) {
+function saveParkedCarts(registerId: string, list: ParkedCart[]) {
   try {
-    localStorage.setItem(PARKED_CARTS_KEY, JSON.stringify(list));
+    localStorage.setItem(
+      `${PARKED_CARTS_PREFIX}:${registerId}`,
+      JSON.stringify(list),
+    );
   } catch {
     // ignore storage errors
   }
@@ -272,7 +328,7 @@ const amharic: Record<string, string> = {
   Categories: "ምድቦች",
   Reports: "ሪፖርቶች",
   "Point of sale": "መሸጫ",
-  "Expenses & assets": "ወጪዎች እና ንብረቶች",
+  Expenses: "ወጪዎች",
   "Merchants & history": "አቅራቢዎች እና ታሪክ",
   "Staff management": "የሰራተኞች አስተዳደር",
   "Session control": "የክፍለ ጊዜ ቁጥጥር",
@@ -293,7 +349,6 @@ const amharic: Record<string, string> = {
   "Gross profit": "ጠቅላላ ትርፍ",
   "Operating expenses": "የስራ ማስኬጃ ወጪ",
   "Net operating profit": "የተጣራ ትርፍ",
-  "Asset purchases": "የንብረት ግዢ",
   Transactions: "ግብይቶች",
   "Low stock": "ዝቅተኛ ክምችት",
   "Stock health": "የዕቃ ጤና",
@@ -322,7 +377,6 @@ const amharic: Record<string, string> = {
   Total: "ጠቅላላ",
   "Record purchase": "ግዢ መዝግብ",
   "Operating expense ledger": "የስራ ማስኬጃ ወጪ መዝገብ",
-  "Shop asset register": "የሱቅ ንብረት መዝገብ",
   "Register merchant": "አቅራቢ መዝግብ",
   Merchants: "አቅራቢዎች",
   "Activity history": "የእንቅስቃሴ ታሪክ",
@@ -335,7 +389,6 @@ const amharic: Record<string, string> = {
   "Access permissions": "የመዳረሻ ፈቃዶች",
   "New delivery": "አዲስ ዕቃ",
   "Stock room": "የዕቃ ማከማቻ",
-  "Register 01": "መሸጫ 01",
   "Shop spending": "የሱቅ ወጪ",
   Records: "መዝገቦች",
   "Owner controls": "የባለቤት መቆጣጠሪያ",
@@ -571,9 +624,23 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
+  const [registerId, setRegisterId] = useState<string>(() => loadRegisterId());
+  const [branchName, setBranchName] = useState<string>(() => loadBranchName());
   const [language, setLanguage] = useState<Language>(
     () => (localStorage.getItem("mussie-shop-language") as Language) || "en",
   );
+
+  function updateRegister(nextReg: string) {
+    const clean = nextReg.trim() || "Register 01";
+    setRegisterId(clean);
+    saveRegisterId(clean);
+  }
+
+  function updateBranch(nextBranch: string) {
+    const clean = nextBranch.trim() || "Mussie Shop";
+    setBranchName(clean);
+    saveBranchName(clean);
+  }
 
   useEffect(() => {
     document.title = "Mussie Shop · Shop Management";
@@ -680,7 +747,7 @@ export default function App() {
     { id: "inventory", label: t("Inventory") },
     { id: "categories", label: t("Categories") },
     { id: "cashier", label: t("Point of sale") },
-    { id: "expenses", label: t("Expenses & assets") },
+    { id: "expenses", label: t("Expenses") },
     { id: "merchants", label: t("Merchants") },
     { id: "reports", label: t("Reports") },
     { id: "history", label: t("Activity history") },
@@ -818,7 +885,7 @@ export default function App() {
             </div>
             <div className="hidden items-center gap-2 rounded-full border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#677069] sm:flex">
               <span className="h-2 w-2 rounded-full bg-[#6caf68]" />{" "}
-              {t("Store open")} · Register 01
+              {t("Store open")} · {branchName} · {registerId}
             </div>
             <button
               onClick={() => setLanguage(language === "en" ? "am" : "en")}
@@ -960,6 +1027,7 @@ export default function App() {
               <Receiving
                 data={data}
                 role={role}
+                branchName={branchName}
                 onData={setData}
                 notify={setToast}
               />
@@ -979,6 +1047,10 @@ export default function App() {
                 data={data}
                 role={role}
                 permissions={activePermissions}
+                registerId={registerId}
+                branchName={branchName}
+                onRegisterChange={updateRegister}
+                onBranchChange={updateBranch}
                 onData={setData}
                 notify={setToast}
               />
@@ -1036,7 +1108,14 @@ export default function App() {
               />
             )}
             {screen === "hardware" && (
-              <HardwareSetup role={role} notify={setToast} />
+              <HardwareSetup
+                role={role}
+                registerId={registerId}
+                branchName={branchName}
+                onRegisterChange={updateRegister}
+                onBranchChange={updateBranch}
+                notify={setToast}
+              />
             )}
           </div>
         </main>
@@ -1424,12 +1503,10 @@ function Dashboard({
   const revenue = filteredSales.reduce((n, sale) => n + sale.total, 0);
   const profit = filteredSales.reduce((n, sale) => n + (sale.profit || 0), 0);
   const cost = Math.max(0, revenue - profit);
-  const operatingExpenses = filteredExpenses
-    .filter((expense) => expense.classification === "operating")
-    .reduce((sum, expense) => sum + expense.amount, 0);
-  const assetPurchases = filteredExpenses
-    .filter((expense) => expense.classification === "asset")
-    .reduce((sum, expense) => sum + expense.amount, 0);
+  const operatingExpenses = filteredExpenses.reduce(
+    (sum, expense) => sum + expense.amount,
+    0,
+  );
   const netProfit = profit - operatingExpenses;
   const units = filteredSales.reduce(
     (n, sale) => n + sale.items.reduce((x, i) => x + i.quantity, 0),
@@ -1655,7 +1732,7 @@ function Dashboard({
         <Metric
           label={t("Operating expenses")}
           value={<Money value={operatingExpenses} />}
-          note={`${filteredExpenses.filter((expense) => expense.classification === "operating").length} recorded`}
+          note={`${filteredExpenses.length} recorded`}
           icon="expenses"
           warning={operatingExpenses > profit && operatingExpenses > 0}
         />
@@ -1665,12 +1742,6 @@ function Dashboard({
           note="After operating expenses"
           icon="trend"
           warning={netProfit < 0}
-        />
-        <Metric
-          label={t("Asset purchases")}
-          value={<Money value={assetPurchases} />}
-          note="Equipment and furniture"
-          icon="box"
         />
         <Metric
           label={t("Transactions")}
@@ -2212,11 +2283,13 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
 function Receiving({
   data,
   role,
+  branchName,
   onData,
   notify,
 }: {
   data: State;
   role: Role;
+  branchName: string;
   onData: (d: State) => void;
   notify: (s: string) => void;
 }) {
@@ -2305,7 +2378,11 @@ function Receiving({
         : form.category;
       const next = await request("/receiving", role, {
         method: "POST",
-        body: JSON.stringify({ ...form, category: combinedCategory }),
+        body: JSON.stringify({
+          ...form,
+          category: combinedCategory,
+          branchName,
+        }),
       });
       onData(next);
       setLabel(form);
@@ -2317,7 +2394,7 @@ function Receiving({
         unit: form.unit,
         barcode: `${Date.now()}`.slice(-8),
       });
-      notify("Stock received and inventory updated");
+      notify("Stock received and shared inventory updated");
     } catch (e) {
       notify((e as Error).message);
     } finally {
@@ -2348,10 +2425,13 @@ function Receiving({
   return (
     <div className="mx-auto max-w-[1200px]">
       <div className="mb-7">
-        <p className="eyebrow">{t("New delivery")}</p>
+        <p className="eyebrow">
+          {t("New delivery")} · {branchName}
+        </p>
         <h2 className="font-display text-3xl">{t("Receive stock")}</h2>
         <p className="mt-2 text-sm text-[#687168]">
-          Log merchant costs, units, supplier itemcodes, VAT, and shelf labels.
+          Log merchant costs, units, supplier itemcodes, VAT, and shelf labels
+          on shared shop inventory.
         </p>
       </div>
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
@@ -3388,7 +3468,7 @@ function Inventory({
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Stock room</p>
+          <p className="eyebrow">Stock room · Shared inventory</p>
           <h2 className="font-display text-3xl">{t("Everything you carry")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
             {data.products.reduce((n, p) => n + p.quantity, 0)} units across{" "}
@@ -3521,12 +3601,20 @@ function Cashier({
   data,
   role,
   permissions,
+  registerId,
+  branchName,
+  onRegisterChange,
+  onBranchChange,
   onData,
   notify,
 }: {
   data: State;
   role: Role;
   permissions: StaffPermissions;
+  registerId: string;
+  branchName: string;
+  onRegisterChange: (r: string) => void;
+  onBranchChange: (b: string) => void;
   onData: (d: State) => void;
   notify: (s: string) => void;
 }) {
@@ -3554,18 +3642,22 @@ function Cashier({
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerTrn, setCustomerTrn] = useState("");
 
-  // Parked / Hold Orders (persisted in localStorage across screen switches)
+  // Parked / Hold Orders scoped per register in localStorage
   const [parkedCarts, setParkedCarts] = useState<ParkedCart[]>(() =>
-    loadParkedCarts(),
+    loadParkedCarts(registerId),
   );
   const [showParkedModal, setShowParkedModal] = useState(false);
+
+  useEffect(() => {
+    setParkedCarts(loadParkedCarts(registerId));
+  }, [registerId]);
 
   function updateParkedCarts(
     updater: ParkedCart[] | ((prev: ParkedCart[]) => ParkedCart[]),
   ) {
     setParkedCarts((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
-      saveParkedCarts(next);
+      saveParkedCarts(registerId, next);
       return next;
     });
   }
@@ -3675,7 +3767,7 @@ function Cashier({
     if (!cart.length) return notify("Cart is empty");
     const label =
       customerName.trim() ||
-      `Order #${parkedCarts.length + 1} (${cart.reduce((n, x) => n + x.quantity, 0)} items)`;
+      `${registerId} #${parkedCarts.length + 1} (${cart.reduce((n, x) => n + x.quantity, 0)} items)`;
     updateParkedCarts((prev) => [
       {
         id: `HOLD-${Date.now().toString().slice(-4)}`,
@@ -3696,7 +3788,7 @@ function Cashier({
     setCustomerName("");
     setCustomerPhone("");
     setCustomerTrn("");
-    notify(`Order parked (${label})`);
+    notify(`Order parked on ${registerId} (${label})`);
   }
 
   function resumeParkedCart(held: ParkedCart) {
@@ -3769,6 +3861,8 @@ function Cashier({
           discount,
           method,
           emirate,
+          registerId,
+          branchName,
           vatAmount,
           paymentStatus: method === "Credit" ? "open" : "paid",
           customerName,
@@ -3856,6 +3950,8 @@ function Cashier({
           originalSaleId: selectedReturnSale.id,
           items,
           reason: returnReason,
+          registerId,
+          branchName,
         }),
       });
       onData(res.state);
@@ -3887,7 +3983,9 @@ function Cashier({
       await openCashDrawer();
       request("/hardware-events", role, {
         method: "POST",
-        body: JSON.stringify({ reason: "Opened from completed cash sale" }),
+        body: JSON.stringify({
+          reason: `Opened on ${branchName} · ${registerId}`,
+        }),
       }).catch(() => undefined);
       notify("Cash drawer opened manually");
     } catch (error) {
@@ -3900,13 +3998,37 @@ function Cashier({
       <section>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow">Register 01 · {emirate}</p>
+            <p className="eyebrow">
+              {branchName} · {registerId} · {emirate}
+            </p>
             <h2 className="font-display text-3xl">{t("New sale")}</h2>
             <p className="mt-2 text-sm text-[#687168]">
-              Scan a barcode or search the product list.
+              Scan a barcode or search shared shop inventory.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={registerId}
+              onChange={(e) => onRegisterChange(e.target.value)}
+              className="filter-select"
+              aria-label="Register number"
+            >
+              {REGISTER_OPTIONS.map((reg) => (
+                <option key={reg} value={reg}>
+                  {reg}
+                </option>
+              ))}
+              {!REGISTER_OPTIONS.includes(registerId) && (
+                <option value={registerId}>{registerId}</option>
+              )}
+            </select>
+            <input
+              value={branchName}
+              onChange={(e) => onBranchChange(e.target.value)}
+              className="filter-select w-36"
+              aria-label="Shop / branch name"
+              placeholder="Shop / Branch"
+            />
             <select
               value={emirate}
               onChange={(e) => setEmirate(e.target.value)}
@@ -4022,7 +4144,8 @@ function Cashier({
           <div>
             <h3 className="section-title">{t("Current order")}</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              {cart.reduce((n, x) => n + x.quantity, 0)} items · {emirate}
+              {cart.reduce((n, x) => n + x.quantity, 0)} items · {registerId} ·{" "}
+              {emirate}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -4339,7 +4462,7 @@ function Cashier({
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <p className="eyebrow">Register queue</p>
+                <p className="eyebrow">{registerId} queue</p>
                 <h3 className="font-display text-2xl">Held orders</h3>
               </div>
               <button
@@ -4381,7 +4504,7 @@ function Cashier({
               </div>
             ) : (
               <p className="py-8 text-center text-xs text-[#94a3b8]">
-                No orders currently on hold.
+                No orders currently on hold for {registerId}.
               </p>
             )}
           </div>
@@ -4415,7 +4538,7 @@ function Cashier({
                   className="search-input mb-3"
                   value={returnSearch}
                   onChange={(e) => setReturnSearch(e.target.value)}
-                  placeholder="Search receipt # (e.g. R-2049) or customer name…"
+                  placeholder="Search receipt # or customer name…"
                 />
                 <div className="max-h-72 divide-y divide-[#f1f5f9] overflow-y-auto rounded-xl border border-[#e2e8f0]">
                   {data.sales
@@ -4539,7 +4662,9 @@ function Cashier({
           <div className="my-6 w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-start justify-between border-b border-[#e2e8f0] p-5 md:p-6">
               <div>
-                <p className="eyebrow">Register 01</p>
+                <p className="eyebrow">
+                  {branchName} · {registerId}
+                </p>
                 <h3 className="font-display text-2xl">
                   Daily sales, X-Report & Z-Report
                 </h3>
@@ -4630,11 +4755,10 @@ function Cashier({
                             {s.method}
                             {s.paymentStatus === "open" ? " (Unpaid)" : ""}
                           </span>
-                          {s.emirate && (
-                            <span className="text-[11px] text-[#64748b]">
-                              {s.emirate}
-                            </span>
-                          )}
+                          <span className="text-[11px] text-[#64748b]">
+                            {s.branchName || "Mussie Shop"} ·{" "}
+                            {s.registerId || "Register 01"}
+                          </span>
                         </div>
                         <div className="mt-1 text-xs text-[#64748b]">
                           {dateTime(s.at)} · {s.cashier} ·{" "}
@@ -4758,6 +4882,8 @@ function Cashier({
                   reportDate,
                   reportScope: zScope,
                   cashierName: zScope === "shift" ? zCashier : "All Cashiers",
+                  registerId,
+                  branchName,
                   firstReceipt: orderedReceipts[0]?.id || null,
                   lastReceipt:
                     orderedReceipts[orderedReceipts.length - 1]?.id || null,
@@ -4775,8 +4901,8 @@ function Cashier({
                   notes:
                     zNotes ||
                     (zScope === "shift"
-                      ? `Shift Z-Report · ${zCashier}`
-                      : "Full Day Close (All Cashiers)"),
+                      ? `Shift Z-Report · ${zCashier} (${branchName} · ${registerId})`
+                      : `Full Day Close (${branchName} · ${registerId})`),
                 }),
               });
               onData(res.state);
@@ -4809,7 +4935,7 @@ function Cashier({
                 <div className="mb-4 flex items-start justify-between">
                   <div>
                     <p className="eyebrow">
-                      {zScope === "shift" ? "Shift handoff" : "End of day"}
+                      {branchName} · {registerId}
                     </p>
                     <h3 className="font-display text-2xl">
                       {zScope === "shift" ? "Shift Z-Report" : "Day Close"} ·{" "}
@@ -4991,9 +5117,8 @@ function Cashier({
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <p className="eyebrow">
-                  {activeZReport.reportScope === "shift"
-                    ? `Shift Z-Report · ${activeZReport.cashierName || activeZReport.closedBy}`
-                    : "Official Day Close"}
+                  {activeZReport.branchName || "Mussie Shop"} ·{" "}
+                  {activeZReport.registerId}
                 </p>
                 <h3 className="font-display text-2xl">
                   {activeZReport.zNumber} · {activeZReport.reportDate}
@@ -5103,6 +5228,12 @@ function Cashier({
                     <div className="text-base font-bold tracking-wider">
                       {hw.shopName || "Mussie Shop"}
                     </div>
+                    {receipt.branchName && (
+                      <div className="text-[11px] text-[#475569]">
+                        {receipt.branchName} ·{" "}
+                        {receipt.registerId || "Register 01"}
+                      </div>
+                    )}
                     {hw.shopAddress && (
                       <div className="text-[11px] text-[#475569]">
                         {hw.shopAddress}
@@ -5297,6 +5428,276 @@ function Cashier({
   );
 }
 
+function EditSalePaymentModal({
+  sale,
+  role,
+  onClose,
+  onData,
+  notify,
+}: {
+  sale: Sale;
+  role: Role;
+  onClose: () => void;
+  onData: (d: State) => void;
+  notify: (msg: string) => void;
+}) {
+  const [nextMethod, setNextMethod] = useState<"Cash" | "Card" | "Credit">(
+    (sale.method as "Cash" | "Card" | "Credit") || "Cash",
+  );
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function saveChange(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const result = await request(`/sales/${sale.id}/payment`, role, {
+        method: "PUT",
+        body: JSON.stringify({
+          method: nextMethod,
+          paymentStatus: nextMethod === "Credit" ? "open" : "paid",
+          reason: reason.trim() || "Payment method corrected",
+        }),
+      });
+      onData(result.state);
+      notify(`Updated ${sale.id} to ${nextMethod}`);
+      onClose();
+    } catch (err) {
+      notify((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={saveChange}
+        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <p className="eyebrow">Manager / Owner correction</p>
+        <h3 className="font-display text-2xl">Change payment type</h3>
+        <p className="mt-1 text-xs text-[#64748b]">
+          Receipt <strong>{sale.id}</strong> · Total{" "}
+          <strong>{moneyText(sale.total)}</strong>
+        </p>
+
+        <div className="mt-4 space-y-3">
+          <label className="field-label">
+            Payment method
+            <select
+              value={nextMethod}
+              onChange={(e) =>
+                setNextMethod(e.target.value as "Cash" | "Card" | "Credit")
+              }
+            >
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Credit">Credit (Unpaid customer balance)</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Reason / note (optional)
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Cashier tapped Card instead of Cash"
+            />
+          </label>
+        </div>
+
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="secondary-button flex-1 justify-center"
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            className="primary-button flex-1 justify-center"
+          >
+            {saving ? "Saving…" : "Save payment"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ActivityHistory({
+  data,
+  role,
+  permissions,
+  onData,
+  notify,
+}: {
+  data: State;
+  role: Role;
+  permissions: StaffPermissions;
+  onData: (d: State) => void;
+  notify: (msg: string) => void;
+}) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
+
+  const canCorrectPayment =
+    role === "owner" ||
+    role === "manager" ||
+    permissions.viewFinancials ||
+    permissions.manageExpenses;
+
+  const types = [
+    "All",
+    ...Array.from(new Set(data.history.map((h) => h.type))),
+  ];
+
+  const entries = data.history.filter(
+    (h) =>
+      (typeFilter === "All" || h.type === typeFilter) &&
+      `${h.title} ${h.detail} ${h.actor || ""} ${h.type}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+
+  return (
+    <div className="mx-auto max-w-[1300px]">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Records")}</p>
+          <h2 className="font-display text-3xl">{t("Activity history")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Complete movement trail across sales, Z-Reports, stock deliveries,
+            expenses, and staff logins.
+          </p>
+        </div>
+        <span className="badge">{entries.length} events</span>
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap gap-3 border-b border-[#e2e8f0] p-4 md:p-5">
+          <div className="relative min-w-[220px] flex-1">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788078]">
+              <Icon name="search" size={17} />
+            </span>
+            <input
+              className="search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search receipt, item, staff member…"
+            />
+          </div>
+          <select
+            className="filter-select"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+          >
+            {types.map((type) => (
+              <option key={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date & time</th>
+                <th>Details</th>
+                <th>Staff member</th>
+                <th className="text-right">Amount</th>
+                {canCorrectPayment && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((h) => {
+                const receiptMatch = /^Receipt (R-[^\s·]+)/.exec(h.title);
+                const matchedSale = receiptMatch
+                  ? data.sales.find((s) => s.id === receiptMatch[1])
+                  : undefined;
+
+                return (
+                  <tr key={h.id}>
+                    <td>
+                      <span
+                        className={`badge ${
+                          h.type === "Receiving" || h.type === "Z-Report"
+                            ? "success"
+                            : h.type === "Payment" || h.type === "Merchant"
+                              ? "purple"
+                              : h.type === "Adjustment" || h.type === "Deleted"
+                                ? "danger"
+                                : ""
+                        }`}
+                      >
+                        {h.type}
+                      </span>
+                    </td>
+                    <td>{dateTime(h.at)}</td>
+                    <td>
+                      <div className="font-semibold">{h.title}</div>
+                      <div className="text-xs text-[#858d86]">{h.detail}</div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
+                          {(h.actor || "System")
+                            .split(" ")
+                            .map((part) => part[0])
+                            .slice(0, 2)
+                            .join("")}
+                        </span>
+                        <span className="text-xs font-medium">
+                          {h.actor || "System"}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="text-right font-semibold">
+                      {h.amount ? <Money value={h.amount} /> : "—"}
+                    </td>
+                    {canCorrectPayment && (
+                      <td className="text-right">
+                        {matchedSale && matchedSale.total > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingSale(matchedSale)}
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                          >
+                            Edit payment
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!entries.length && (
+            <div className="p-12 text-center text-sm text-[#7a827b]">
+              No activity matches that filter.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {editingSale && (
+        <EditSalePaymentModal
+          sale={editingSale}
+          role={role}
+          onClose={() => setEditingSale(null)}
+          onData={onData}
+          notify={notify}
+        />
+      )}
+    </div>
+  );
+}
+
 function Expenses({
   data,
   role,
@@ -5316,41 +5717,22 @@ function Expenses({
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
     today.getDate(),
   ).padStart(2, "0")}`;
-  const [tab, setTab] = useState<"operating" | "asset">("operating");
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     date: todayKey,
     description: "",
-    category: "Rent / Indirect",
+    category: "Rent",
     merchant: "",
     amount: "",
     vatAmount: "0",
     method: "Card",
-    expenseType: "indirect" as "direct" | "indirect" | "rent_hold" | "asset",
+    expenseType: "indirect" as "direct" | "indirect" | "rent_hold",
     receiptNumber: "",
     notes: "",
   });
-  const displayed = data.expenses.filter((expense) =>
-    tab === "asset"
-      ? expense.classification === "asset" || expense.expenseType === "asset"
-      : expense.classification !== "asset" && expense.expenseType !== "asset",
-  );
   const operatingTotal = data.expenses
-    .filter(
-      (expense) =>
-        expense.classification === "operating" &&
-        expense.expenseType !== "asset" &&
-        expense.status === "approved",
-    )
-    .reduce((sum, expense) => sum + expense.amount, 0);
-  const assetTotal = data.expenses
-    .filter(
-      (expense) =>
-        (expense.classification === "asset" ||
-          expense.expenseType === "asset") &&
-        expense.status === "approved",
-    )
+    .filter((expense) => expense.status === "approved")
     .reduce((sum, expense) => sum + expense.amount, 0);
   const pendingCount = data.expenses.filter(
     (expense) => expense.status === "pending",
@@ -5360,15 +5742,12 @@ function Expenses({
     event.preventDefault();
     setSaving(true);
     try {
-      const classification =
-        form.expenseType === "asset" ? "asset" : "operating";
       const result = await request("/expenses", role, {
         method: "POST",
-        body: JSON.stringify({ ...form, classification }),
+        body: JSON.stringify({ ...form, classification: "operating" }),
       });
       onData(result.state);
       setShowForm(false);
-      setTab(classification);
       setForm({
         date: todayKey,
         description: "",
@@ -5418,44 +5797,35 @@ function Expenses({
   }
 
   const categories =
-    form.expenseType === "asset"
-      ? [
-          "Shop equipment",
-          "Furniture",
-          "Computers & technology",
-          "Fixtures",
-          "Vehicles",
-          "Other",
-        ]
-      : form.expenseType === "rent_hold"
-        ? ["Rent Hold / Prepaid Rent"]
-        : form.expenseType === "direct"
-          ? [
-              "Freight inward",
-              "Customs & clearance",
-              "Direct packaging",
-              "Other direct",
-            ]
-          : [
-              "Rent",
-              "Utilities",
-              "Office supplies",
-              "Repairs & maintenance",
-              "Staff expenses",
-              "Marketing",
-              "Transport",
-              "Other",
-            ];
+    form.expenseType === "rent_hold"
+      ? ["Rent Hold / Prepaid Rent"]
+      : form.expenseType === "direct"
+        ? [
+            "Freight inward",
+            "Customs & clearance",
+            "Direct packaging",
+            "Other direct",
+          ]
+        : [
+            "Rent",
+            "Utilities",
+            "Office supplies",
+            "Repairs & maintenance",
+            "Staff expenses",
+            "Marketing",
+            "Transport",
+            "Other",
+          ];
 
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">{t("Shop spending")}</p>
-          <h2 className="font-display text-3xl">{t("Expenses & assets")}</h2>
+          <h2 className="font-display text-3xl">{t("Expenses")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Separate Direct expenses, Indirect expenses, Rent Hold, and Fixed
-            Assets for your accountant.
+            Track Direct expenses, Indirect expenses, and Rent Hold for your
+            accountant.
           </p>
         </div>
         <button onClick={() => setShowForm(true)} className="primary-button">
@@ -5463,18 +5833,12 @@ function Expenses({
         </button>
       </div>
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+      <div className="mb-5 grid gap-4 sm:grid-cols-2">
         <Metric
           label="Operating expenses"
           value={<Money value={operatingTotal} />}
           note="Direct, Indirect & Rent Hold"
           icon="expenses"
-        />
-        <Metric
-          label="Asset value"
-          value={<Money value={assetTotal} />}
-          note="Equipment and furniture"
-          icon="box"
         />
         <Metric
           label="Awaiting approval"
@@ -5489,42 +5853,21 @@ function Expenses({
         />
       </div>
 
-      <div className="mb-5 flex w-fit rounded-xl bg-[#e8ebe4] p-1">
-        <button
-          onClick={() => setTab("operating")}
-          className={`tab-button ${tab === "operating" ? "active" : ""}`}
-        >
-          Operating & Rent Hold
-        </button>
-        <button
-          onClick={() => setTab("asset")}
-          className={`tab-button ${tab === "asset" ? "active" : ""}`}
-        >
-          Asset register
-        </button>
-      </div>
-
       <section className="card overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
           <div>
-            <h3 className="section-title">
-              {tab === "operating"
-                ? t("Operating expense ledger")
-                : t("Shop asset register")}
-            </h3>
+            <h3 className="section-title">{t("Operating expense ledger")}</h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              {tab === "operating"
-                ? "Direct, indirect, and rent hold entries"
-                : "Furniture, computers, printers, and durable equipment"}
+              Direct, indirect, and rent hold entries
             </p>
           </div>
-          <span className="badge">{displayed.length} records</span>
+          <span className="badge">{data.expenses.length} records</span>
         </div>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>{tab === "asset" ? "Asset" : "Expense"}</th>
+                <th>Expense</th>
                 <th>Type</th>
                 <th>Date</th>
                 <th>Category</th>
@@ -5535,7 +5878,7 @@ function Expenses({
               </tr>
             </thead>
             <tbody>
-              {displayed.map((expense) => (
+              {data.expenses.map((expense) => (
                 <tr key={expense.id}>
                   <td>
                     <div className="font-semibold text-[#0f172a]">
@@ -5553,9 +5896,7 @@ function Expenses({
                         ? "Direct"
                         : expense.expenseType === "rent_hold"
                           ? "Rent Hold"
-                          : expense.expenseType === "asset"
-                            ? "Asset"
-                            : "Indirect"}
+                          : "Indirect"}
                     </span>
                   </td>
                   <td>
@@ -5607,15 +5948,13 @@ function Expenses({
               ))}
             </tbody>
           </table>
-          {!displayed.length && (
+          {!data.expenses.length && (
             <div className="grid min-h-64 place-items-center p-8 text-center">
               <div>
                 <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
-                  <Icon name={tab === "asset" ? "box" : "expenses"} />
+                  <Icon name="expenses" />
                 </div>
-                <p className="text-sm font-semibold">
-                  No {tab === "asset" ? "assets" : "expenses"} recorded
-                </p>
+                <p className="text-sm font-semibold">No expenses recorded</p>
                 <p className="mt-1 text-xs text-[#94a3b8]">
                   Use Record purchase to add the first one.
                 </p>
@@ -5651,27 +5990,23 @@ function Expenses({
             </div>
             <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
               <label className="field-label md:col-span-2">
-                Accounting classification (Direct / Indirect / Rent Hold /
-                Asset)
+                Accounting classification (Direct / Indirect / Rent Hold)
                 <select
                   value={form.expenseType}
                   onChange={(event) => {
                     const expenseType = event.target.value as
                       | "direct"
                       | "indirect"
-                      | "rent_hold"
-                      | "asset";
+                      | "rent_hold";
                     setForm({
                       ...form,
                       expenseType,
                       category:
-                        expenseType === "asset"
-                          ? "Shop equipment"
-                          : expenseType === "rent_hold"
-                            ? "Rent Hold / Prepaid Rent"
-                            : expenseType === "direct"
-                              ? "Freight inward"
-                              : "Rent",
+                        expenseType === "rent_hold"
+                          ? "Rent Hold / Prepaid Rent"
+                          : expenseType === "direct"
+                            ? "Freight inward"
+                            : "Rent",
                     });
                   }}
                 >
@@ -5686,9 +6021,6 @@ function Expenses({
                   <option value="rent_hold">
                     Rent Hold / Prepaid Rent — held on Balance Sheet until
                     released
-                  </option>
-                  <option value="asset">
-                    Fixed Asset — furniture, PC, shop equipment (Balance Sheet)
                   </option>
                 </select>
               </label>
@@ -6306,281 +6638,19 @@ function Merchants({
   );
 }
 
-function EditSalePaymentModal({
-  sale,
-  role,
-  onClose,
-  onData,
-  notify,
-}: {
-  sale: Sale;
-  role: Role;
-  onClose: () => void;
-  onData: (d: State) => void;
-  notify: (msg: string) => void;
-}) {
-  const [nextMethod, setNextMethod] = useState<"Cash" | "Card" | "Credit">(
-    (sale.method as "Cash" | "Card" | "Credit") || "Cash",
-  );
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function saveChange(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const result = await request(`/sales/${sale.id}/payment`, role, {
-        method: "PUT",
-        body: JSON.stringify({
-          method: nextMethod,
-          paymentStatus: nextMethod === "Credit" ? "open" : "paid",
-          reason: reason.trim() || "Payment method corrected",
-        }),
-      });
-      onData(result.state);
-      notify(`Updated ${sale.id} to ${nextMethod}`);
-      onClose();
-    } catch (err) {
-      notify((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
-      <form
-        onSubmit={saveChange}
-        className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
-      >
-        <p className="eyebrow">Manager / Owner correction</p>
-        <h3 className="font-display text-2xl">Change payment type</h3>
-        <p className="mt-1 text-xs text-[#64748b]">
-          Receipt <strong>{sale.id}</strong> · Total{" "}
-          <strong>{moneyText(sale.total)}</strong>
-        </p>
-
-        <div className="mt-4 space-y-3">
-          <label className="field-label">
-            Payment method
-            <select
-              value={nextMethod}
-              onChange={(e) =>
-                setNextMethod(e.target.value as "Cash" | "Card" | "Credit")
-              }
-            >
-              <option value="Cash">Cash</option>
-              <option value="Card">Card</option>
-              <option value="Credit">Credit (Unpaid customer balance)</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Reason / note (optional)
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Cashier tapped Card instead of Cash"
-            />
-          </label>
-        </div>
-
-        <div className="mt-5 flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="secondary-button flex-1 justify-center"
-          >
-            Cancel
-          </button>
-          <button
-            disabled={saving}
-            className="primary-button flex-1 justify-center"
-          >
-            {saving ? "Saving…" : "Save payment"}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function ActivityHistory({
-  data,
-  role,
-  permissions,
-  onData,
-  notify,
-}: {
-  data: State;
-  role: Role;
-  permissions: StaffPermissions;
-  onData: (d: State) => void;
-  notify: (msg: string) => void;
-}) {
-  const { t } = useI18n();
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("All");
-  const [editingSale, setEditingSale] = useState<Sale | null>(null);
-
-  const canCorrectPayment =
-    role === "owner" ||
-    role === "manager" ||
-    permissions.viewFinancials ||
-    permissions.manageExpenses;
-
-  const types = [
-    "All",
-    ...Array.from(new Set(data.history.map((h) => h.type))),
-  ];
-
-  const entries = data.history.filter(
-    (h) =>
-      (typeFilter === "All" || h.type === typeFilter) &&
-      `${h.title} ${h.detail} ${h.actor || ""} ${h.type}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-
-  return (
-    <div className="mx-auto max-w-[1300px]">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">{t("Records")}</p>
-          <h2 className="font-display text-3xl">{t("Activity history")}</h2>
-          <p className="mt-2 text-sm text-[#687168]">
-            Complete movement trail across sales, Z-Reports, stock deliveries,
-            expenses, and staff logins.
-          </p>
-        </div>
-        <span className="badge">{entries.length} events</span>
-      </div>
-
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap gap-3 border-b border-[#e2e8f0] p-4 md:p-5">
-          <div className="relative min-w-[220px] flex-1">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#788078]">
-              <Icon name="search" size={17} />
-            </span>
-            <input
-              className="search-input"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search receipt, item, staff member…"
-            />
-          </div>
-          <select
-            className="filter-select"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-          >
-            {types.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>Date & time</th>
-                <th>Details</th>
-                <th>Staff member</th>
-                <th className="text-right">Amount</th>
-                {canCorrectPayment && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((h) => {
-                const receiptMatch = /^Receipt (R-\d+)/.exec(h.title);
-                const matchedSale = receiptMatch
-                  ? data.sales.find((s) => s.id === receiptMatch[1])
-                  : undefined;
-
-                return (
-                  <tr key={h.id}>
-                    <td>
-                      <span
-                        className={`badge ${
-                          h.type === "Receiving" || h.type === "Z-Report"
-                            ? "success"
-                            : h.type === "Payment" || h.type === "Merchant"
-                              ? "purple"
-                              : h.type === "Adjustment" || h.type === "Deleted"
-                                ? "danger"
-                                : ""
-                        }`}
-                      >
-                        {h.type}
-                      </span>
-                    </td>
-                    <td>{dateTime(h.at)}</td>
-                    <td>
-                      <div className="font-semibold">{h.title}</div>
-                      <div className="text-xs text-[#858d86]">{h.detail}</div>
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <span className="grid h-7 w-7 place-items-center rounded-full bg-[#e2e8f0] text-[9px] font-bold text-[#475569]">
-                          {(h.actor || "System")
-                            .split(" ")
-                            .map((part) => part[0])
-                            .slice(0, 2)
-                            .join("")}
-                        </span>
-                        <span className="text-xs font-medium">
-                          {h.actor || "System"}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="text-right font-semibold">
-                      {h.amount ? <Money value={h.amount} /> : "—"}
-                    </td>
-                    {canCorrectPayment && (
-                      <td className="text-right">
-                        {matchedSale && matchedSale.total > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingSale(matchedSale)}
-                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
-                          >
-                            Edit payment
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!entries.length && (
-            <div className="p-12 text-center text-sm text-[#7a827b]">
-              No activity matches that filter.
-            </div>
-          )}
-        </div>
-      </div>
-
-      {editingSale && (
-        <EditSalePaymentModal
-          sale={editingSale}
-          role={role}
-          onClose={() => setEditingSale(null)}
-          onData={onData}
-          notify={notify}
-        />
-      )}
-    </div>
-  );
-}
-
 function HardwareSetup({
   role,
+  registerId,
+  branchName,
+  onRegisterChange,
+  onBranchChange,
   notify,
 }: {
   role: Role;
+  registerId: string;
+  branchName: string;
+  onRegisterChange: (r: string) => void;
+  onBranchChange: (b: string) => void;
   notify: (message: string) => void;
 }) {
   const { t } = useI18n();
@@ -6619,7 +6689,7 @@ function HardwareSetup({
 
   function save() {
     saveHardwareSettings(settings);
-    notify("Hardware & UAE Tax Invoice settings saved");
+    notify("Register, branch, and hardware settings saved");
   }
 
   async function testReceipt() {
@@ -6674,7 +6744,9 @@ function HardwareSetup({
       await openCashDrawer(settings);
       request("/hardware-events", role, {
         method: "POST",
-        body: JSON.stringify({ reason: "Opened from Hardware settings" }),
+        body: JSON.stringify({
+          reason: `Opened from Hardware settings (${branchName} · ${registerId})`,
+        }),
       }).catch(() => undefined);
       notify("Cash drawer pulse sent");
     } catch (error) {
@@ -6688,11 +6760,13 @@ function HardwareSetup({
     <div className="mx-auto max-w-[1200px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Windows POS</p>
+          <p className="eyebrow">
+            {branchName} · {registerId}
+          </p>
           <h2 className="font-display text-3xl">{t("Hardware")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Configure UAE Tax Invoice TRN/VAT details and connect your printers,
-            scanner, and cash drawer.
+            Assign this device’s Shop/Branch and Register number, configure UAE
+            Tax Invoice details, and connect printers.
           </p>
         </div>
         <div
@@ -6719,7 +6793,7 @@ function HardwareSetup({
               <div>
                 <h3 className="section-title">Local print bridge</h3>
                 <p className="mt-0.5 text-xs text-[#7c847e]">
-                  Required on this Windows computer
+                  Required on this POS computer
                 </p>
               </div>
             </div>
@@ -6775,13 +6849,53 @@ function HardwareSetup({
 
         <section className="card h-fit p-5 md:p-6">
           <div className="mb-6">
-            <h3 className="section-title">Tax Invoice & Printer assignments</h3>
+            <h3 className="section-title">
+              Station Identity, Tax Invoice & Printers
+            </h3>
             <p className="mt-1 text-xs text-[#7c847e]">
-              Settings are stored locally because each register can use
-              different devices.
+              Station and printer settings are stored per device.
             </p>
           </div>
           <div className="space-y-6">
+            <div className="rounded-2xl border border-[#e2e8f0] p-4">
+              <div className="mb-4 flex items-start justify-between">
+                <div>
+                  <h4 className="text-sm font-bold">
+                    Shop / Branch & Register Assignment
+                  </h4>
+                  <p className="mt-1 text-[11px] text-[#64748b]">
+                    Identifies this counter or shop on receipts, shift
+                    Z-Reports, and held carts
+                  </p>
+                </div>
+                <span className="badge success">Multi-Station</span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="field-label">
+                  Shop / Branch Name
+                  <input
+                    value={branchName}
+                    onChange={(e) => onBranchChange(e.target.value)}
+                    placeholder="e.g. Mussie Shop · Dubai"
+                  />
+                </label>
+                <label className="field-label">
+                  Register Number
+                  <input
+                    list="register-id-list"
+                    value={registerId}
+                    onChange={(e) => onRegisterChange(e.target.value)}
+                    placeholder="Register 01, Register 02, Register 03…"
+                  />
+                  <datalist id="register-id-list">
+                    {REGISTER_OPTIONS.map((reg) => (
+                      <option key={reg} value={reg} />
+                    ))}
+                  </datalist>
+                </label>
+              </div>
+            </div>
+
             <div className="rounded-2xl border border-[#e2e8f0] p-4">
               <div className="mb-4 flex items-start justify-between">
                 <div>
@@ -7223,7 +7337,7 @@ const PERMISSION_SCREENS: { id: Screen; label: string }[] = [
   { id: "inventory", label: "Inventory" },
   { id: "categories", label: "Categories" },
   { id: "cashier", label: "Point of sale" },
-  { id: "expenses", label: "Expenses & assets" },
+  { id: "expenses", label: "Expenses" },
   { id: "merchants", label: "Merchants" },
   { id: "reports", label: "Reports (IFRS & MIS)" },
   { id: "history", label: "Activity history" },
