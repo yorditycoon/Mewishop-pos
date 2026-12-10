@@ -179,10 +179,10 @@ const REGISTER_OPTIONS = [
   "Register 05",
 ];
 
-const categoriesStorageKey = "mussie-shop-categories";
-const PARKED_CARTS_PREFIX = "mussie-shop-parked-carts";
-const REGISTER_STORAGE_KEY = "mussie-shop-register-id";
-const BRANCH_STORAGE_KEY = "mussie-shop-branch-name";
+const categoriesStorageKey = "mewitrading-categories";
+const PARKED_CARTS_PREFIX = "mewitrading-parked-carts";
+const REGISTER_STORAGE_KEY = "mewitrading-register-id";
+const BRANCH_STORAGE_KEY = "mewitrading-branch-name";
 
 const defaultCategories: CategoryGroup[] = [
   {
@@ -236,9 +236,9 @@ function saveRegisterId(regId: string) {
 
 function loadBranchName(): string {
   try {
-    return localStorage.getItem(BRANCH_STORAGE_KEY) || "Mussie Shop";
+    return localStorage.getItem(BRANCH_STORAGE_KEY) || "Mewi Trading";
   } catch {
-    return "Mussie Shop";
+    return "Mewi Trading";
   }
 }
 
@@ -376,7 +376,7 @@ const amharic: Record<string, string> = {
   Card: "ካርድ",
   Total: "ጠቅላላ",
   "Record purchase": "ግዢ መዝግብ",
-  "Operating expense ledger": "የስራ ማስኬጃ ወጪ መዝገብ",
+  "Operating expense ledger": "የስራ ማስኬጃ ወጪ መዝግብ",
   "Register merchant": "አቅራቢ መዝግብ",
   Merchants: "አቅራቢዎች",
   "Activity history": "የእንቅስቃሴ ታሪክ",
@@ -627,7 +627,7 @@ export default function App() {
   const [registerId, setRegisterId] = useState<string>(() => loadRegisterId());
   const [branchName, setBranchName] = useState<string>(() => loadBranchName());
   const [language, setLanguage] = useState<Language>(
-    () => (localStorage.getItem("mussie-shop-language") as Language) || "en",
+    () => (localStorage.getItem("mewitrading-language") as Language) || "en",
   );
 
   function updateRegister(nextReg: string) {
@@ -637,18 +637,18 @@ export default function App() {
   }
 
   function updateBranch(nextBranch: string) {
-    const clean = nextBranch.trim() || "Mussie Shop";
+    const clean = nextBranch.trim() || "Mewi Trading";
     setBranchName(clean);
     saveBranchName(clean);
   }
 
   useEffect(() => {
-    document.title = "Mussie Shop · Shop Management";
+    document.title = "Mewi Trading · Shop Management";
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = language === "am" ? "am" : "en";
-    localStorage.setItem("mussie-shop-language", language);
+    localStorage.setItem("mewitrading-language", language);
   }, [language]);
 
   useEffect(() => {
@@ -816,7 +816,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-display text-[20px] leading-none">
-                Mussie Shop
+                Mewi Trading
               </div>
               <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
                 {t("Shop management")}
@@ -1221,7 +1221,7 @@ function LoginPage({
               </div>
               <div className="min-w-0">
                 <div className="truncate font-display text-base leading-tight">
-                  Mussie Shop
+                  Mewi Trading
                 </div>
                 <div className="mt-0.5 text-[10px] uppercase tracking-[.18em] text-white/50">
                   Shop management
@@ -1260,7 +1260,7 @@ function LoginPage({
           </div>
           <div>
             <div className="font-display text-2xl leading-none">
-              Mussie Shop
+              Mewi Trading
             </div>
             <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
               Shop management
@@ -1278,7 +1278,7 @@ function LoginPage({
             የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::
           </p>
         </div>
-        <div className="text-xs text-white/40">Mussie Shop</div>
+        <div className="text-xs text-white/40">Mewi Trading LLC</div>
       </div>
 
       <div className="relative -mt-8 flex flex-1 flex-col items-center justify-between px-5 pb-8 lg:mt-0 lg:justify-center lg:p-6">
@@ -1339,7 +1339,7 @@ function LoginPage({
         </form>
 
         <p className="mt-6 text-center text-[11px] text-[#94a3b8] lg:hidden">
-          Mussie Shop · Dubai
+          Mewi Trading LLC · Dubai
         </p>
 
         {toast && (
@@ -2712,7 +2712,7 @@ function Receiving({
             {label && (
               <div className="label-preview">
                 <div className="text-[10px] uppercase tracking-widest">
-                  Mussie Shop
+                  Mewi Trading
                 </div>
                 <strong>{label.name}</strong>
                 <span>
@@ -4756,7 +4756,7 @@ function Cashier({
                             {s.paymentStatus === "open" ? " (Unpaid)" : ""}
                           </span>
                           <span className="text-[11px] text-[#64748b]">
-                            {s.branchName || "Mussie Shop"} ·{" "}
+                            {s.branchName || "Mewi Trading"} ·{" "}
                             {s.registerId || "Register 01"}
                           </span>
                         </div>
@@ -5117,7 +5117,7 @@ function Cashier({
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <p className="eyebrow">
-                  {activeZReport.branchName || "Mussie Shop"} ·{" "}
+                  {activeZReport.branchName || "Mewi Trading"} ·{" "}
                   {activeZReport.registerId}
                 </p>
                 <h3 className="font-display text-2xl">
@@ -5226,7 +5226,7 @@ function Cashier({
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#fcfcfc] p-4 font-mono text-[12px] leading-relaxed text-[#0f172a]">
                   <div className="text-center">
                     <div className="text-base font-bold tracking-wider">
-                      {hw.shopName || "Mussie Shop"}
+                      {hw.shopName || "Mewi Trading LLC"}
                     </div>
                     {receipt.branchName && (
                       <div className="text-[11px] text-[#475569]">
@@ -5389,7 +5389,7 @@ function Cashier({
 
                   <div className="mt-2 whitespace-pre-line text-center text-[11px] text-[#475569]">
                     <div className="font-bold text-[#0f172a]">
-                      Thank you for shopping with us!
+                      Thank you for shopping with Mewi Trading!
                     </div>
                     {hw.receiptFooter && (
                       <div className="mt-0.5">{hw.receiptFooter}</div>
@@ -6876,7 +6876,7 @@ function HardwareSetup({
                   <input
                     value={branchName}
                     onChange={(e) => onBranchChange(e.target.value)}
-                    placeholder="e.g. Mussie Shop · Dubai"
+                    placeholder="e.g. Mewi Trading · Dubai"
                   />
                 </label>
                 <label className="field-label">
@@ -6917,7 +6917,7 @@ function HardwareSetup({
                     onChange={(e) =>
                       setSettings({ ...settings, shopName: e.target.value })
                     }
-                    placeholder="Mussie Shop"
+                    placeholder="Mewi Trading LLC"
                   />
                 </label>
                 <label className="field-label">

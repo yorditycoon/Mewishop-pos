@@ -40,7 +40,7 @@ export type LabelData = {
   color?: string;
 };
 
-const storageKey = "debre-mewi-hardware";
+const storageKey = "mewi-trading-hardware";
 const DRAWER_KICK_HEX = "1B700019FA1B700119FA";
 
 export const defaultHardwareSettings: HardwareSettings = {
@@ -57,7 +57,6 @@ export const defaultHardwareSettings: HardwareSettings = {
   showVat: false,
   vatRate: 5,
   receiptFooter: "",
-  
 };
 
 export function loadHardwareSettings(): HardwareSettings {
@@ -157,7 +156,7 @@ function escPosReceipt(
     "\x1B\x61\x01", // Center align
     "\x1B\x45\x01", // Bold ON
     "\x1D\x21\x11", // Double width & height
-    `${settings.shopName || "DEBRE MEWI"}\n`,
+    `${settings.shopName || "MEWI GENERAL TRADING LLC"}\n`,
     "\x1D\x21\x00", // Normal size
     "\x1B\x45\x00", // Bold OFF
     ...(settings.shopAddress ? [`${settings.shopAddress}\n`] : []),
@@ -306,7 +305,7 @@ export function printBrowserReceipt(
 </head>
 <body>
   <div class="center">
-    <div class="shop">${settings.shopName || "DEBRE MEWI"}</div>
+    <div class="shop">${settings.shopName || "MEWI GENERAL TRADING LLC"}</div>
     ${settings.shopAddress ? `<div>${settings.shopAddress}</div>` : ""}
     ${settings.shopPhone ? `<div>Tel: ${settings.shopPhone}</div>` : ""}
     ${settings.trn ? `<div>TRN: ${settings.trn}</div>` : ""}
@@ -475,7 +474,7 @@ function escPosDailySummary(
     "\x1B\x61\x01",
     "\x1B\x45\x01",
     "\x1D\x21\x11",
-    `${settings.shopName || "DEBRE MEWI"}\n`,
+    `${settings.shopName || "MEWI GENERAL TRADING LLC"}\n`,
     "\x1D\x21\x00",
     "\x1B\x45\x00",
     "X-REPORT / DAILY SUMMARY\n",
@@ -600,7 +599,7 @@ export function printBrowserDailySummary(
 </head>
 <body>
   <div class="center">
-    <div class="shop">${settings.shopName || "DEBRE MEWI"}</div>
+    <div class="shop">${settings.shopName || "MEWI GENERAL TRADING LLC"}</div>
     <div class="title">X-REPORT / DAILY SUMMARY</div>
     <div>${dateLabel}</div>
   </div>
@@ -644,7 +643,7 @@ function escPosZReport(report: ZReport, settings: HardwareSettings) {
     "\x1B\x61\x01",
     "\x1B\x45\x01",
     "\x1D\x21\x11",
-    `${settings.shopName || "MEWI GENERAL TRADING"}\n`,
+    `${settings.shopName || "MEWI GENERAL TRADING LLC"}\n`,
     "\x1D\x21\x00",
     "\x1B\x45\x00",
     ...(settings.shopAddress ? [`${settings.shopAddress}\n`] : []),
@@ -901,7 +900,7 @@ export function exportSalesToExcel(
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `debre-mewi-sales-${dateLabel.replace(/[^a-zA-Z0-9-]/g, "_")}.csv`;
+  link.download = `mewi-trading-sales-${dateLabel.replace(/[^a-zA-Z0-9-]/g, "_")}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
