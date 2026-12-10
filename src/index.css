@@ -3,23 +3,29 @@
 
 @theme {
   --font-sans:
-    "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont, "SF Pro Display",
-    "SF Pro Text", sans-serif;
+    "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont,
+    "SF Pro Display", "SF Pro Text", sans-serif;
   --font-display:
-    "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont,
+    "SF Pro Display", sans-serif;
 }
 
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: #c9cec7 transparent;
+    scrollbar-color: #c5d6d3 transparent;
   }
   body {
-    background: #f8fafc;
+    background: #f4f8f7;
     color: #0f172a;
     font-family:
-      "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont, "SF Pro Display",
-      "SF Pro Text", sans-serif;
+      "Inter",
+      "Noto Sans Ethiopic",
+      -apple-system,
+      BlinkMacSystemFont,
+      "SF Pro Display",
+      "SF Pro Text",
+      sans-serif;
   }
   button,
   select {
@@ -31,7 +37,7 @@
   }
   input:focus,
   select:focus {
-    outline: 2px solid #22c55e;
+    outline: 2px solid #2a9d8f;
     outline-offset: 1px;
   }
   table {
@@ -40,8 +46,8 @@
   }
   th {
     padding: 12px 18px;
-    background: #f8f9f6;
-    color: #7b837c;
+    background: #f4f8f7;
+    color: #64748b;
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.09em;
@@ -50,22 +56,27 @@
   }
   td {
     padding: 15px 18px;
-    border-top: 1px solid #e7e9e4;
-    color: #4f5952;
+    border-top: 1px solid #e2ecea;
+    color: #334155;
     font-size: 13px;
   }
   tbody tr {
     transition: background 0.15s ease;
   }
   tbody tr:hover {
-    background: #fafbf8;
+    background: #f4f8f7;
   }
 }
 
 @layer components {
   .font-display {
     font-family:
-      "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      "Inter",
+      "Noto Sans Ethiopic",
+      -apple-system,
+      BlinkMacSystemFont,
+      "SF Pro Display",
+      sans-serif;
     font-weight: 700;
     letter-spacing: -0.035em;
   }
@@ -101,28 +112,29 @@
     gap: 12px;
     border-radius: 12px;
     padding: 11px 12px;
-    color: rgba(255, 255, 255, 0.55);
+    color: rgba(255, 255, 255, 0.6);
     font-size: 13px;
     transition: 0.2s;
   }
   .nav-item:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: white;
+    background: rgba(255, 255, 255, 0.06);
+    color: #ffffff;
   }
   .nav-item.active {
-    background: rgba(34, 197, 94, 0.14);
-    color: white;
+    background: rgba(42, 157, 143, 0.22);
+    color: #ffffff;
   }
   .card {
-    border: 1px solid #e2e8f0;
+    border: 1px solid #d9e5e3;
     border-radius: 16px;
-    background: white;
+    background: #ffffff;
     box-shadow:
-      0 1px 2px rgba(15, 23, 42, 0.03),
-      0 8px 24px rgba(15, 23, 42, 0.035);
+      0 1px 2px rgba(15, 41, 46, 0.03),
+      0 8px 24px rgba(15, 41, 46, 0.04);
   }
   .primary-button,
-  .secondary-button {
+  .secondary-button,
+  .glass-button {
     display: inline-flex;
     height: 42px;
     align-items: center;
@@ -134,33 +146,67 @@
     transition: 0.18s;
   }
   .primary-button {
-    background: #22c55e;
-    color: #052e16;
-    box-shadow: 0 6px 16px rgba(34, 197, 94, 0.2);
+    background: #2a9d8f;
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgba(42, 157, 143, 0.22);
   }
-  .primary-button:hover {
-    background: #16a34a;
-    color: white;
+  .primary-button:hover:not(:disabled) {
+    background: #1f7a6e;
+    color: #ffffff;
     transform: translateY(-1px);
   }
   .secondary-button {
-    border: 1px solid #d9ded6;
-    background: white;
-    color: #34443a;
+    border: 1px solid #d9e5e3;
+    background: #ffffff;
+    color: #0f292e;
   }
-  .secondary-button:hover {
-    background: #f5f7f2;
+  .secondary-button:hover:not(:disabled) {
+    background: #f4f8f7;
+    border-color: #2a9d8f;
+  }
+  .glass-button {
+    color: #0f292e;
+    background: rgba(255, 255, 255, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow:
+      0 8px 24px rgba(15, 41, 46, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
+  .glass-button:hover:not(:disabled) {
+    background: rgba(230, 244, 241, 0.82);
+    border-color: rgba(42, 157, 143, 0.45);
+    transform: translateY(-1px);
+  }
+  .glass-button-accent {
+    color: #ffffff;
+    background: rgba(42, 157, 143, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow:
+      0 10px 24px rgba(31, 122, 110, 0.25),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
+  .glass-button-accent:hover:not(:disabled) {
+    background: rgba(31, 122, 110, 0.92);
   }
   .section-title {
     font-family:
-      "Inter", "Noto Sans Ethiopic", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      "Inter",
+      "Noto Sans Ethiopic",
+      -apple-system,
+      BlinkMacSystemFont,
+      "SF Pro Display",
+      sans-serif;
     font-size: 19px;
     font-weight: 700;
     letter-spacing: -0.025em;
   }
   .eyebrow {
     margin-bottom: 5px;
-    color: #16a34a;
+    color: #1f7a6e;
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.16em;
@@ -171,39 +217,39 @@
     height: 34px;
     width: 34px;
     place-items: center;
-    border: 1px solid #e0e4dc;
+    border: 1px solid #d9e5e3;
     border-radius: 9px;
-    color: #687269;
+    color: #475569;
   }
   .text-button {
     display: flex;
     align-items: center;
     gap: 7px;
-    color: #4d664f;
+    color: #1f7a6e;
     font-size: 12px;
     font-weight: 600;
   }
   .select-compact {
-    border: 1px solid #dfe3dc;
+    border: 1px solid #d9e5e3;
     border-radius: 8px;
-    background: white;
+    background: #ffffff;
     padding: 7px 28px 7px 9px;
-    color: #5e6860;
+    color: #475569;
     font-size: 11px;
   }
   .badge {
     display: inline-flex;
     align-items: center;
     border-radius: 999px;
-    background: #eef0ec;
+    background: #eef3f2;
     padding: 4px 8px;
-    color: #5a645c;
+    color: #475569;
     font-size: 10px;
     font-weight: 700;
   }
   .badge.success {
-    background: #e9f2e3;
-    color: #466642;
+    background: #e6f4f1;
+    color: #1f7a6e;
   }
   .badge.danger {
     background: #fbe9e3;
@@ -219,7 +265,7 @@
   .field-label {
     display: grid;
     gap: 7px;
-    color: #5e685f;
+    color: #475569;
     font-size: 11px;
     font-weight: 600;
   }
@@ -227,23 +273,23 @@
   .field-label select {
     height: 43px;
     width: 100%;
-    border: 1px solid #dce1d9;
+    border: 1px solid #d9e5e3;
     border-radius: 9px;
-    background: #fbfcfa;
+    background: #f4f8f7;
     padding: 0 12px;
-    color: #243229;
+    color: #0f172a;
     font-size: 13px;
     font-weight: 400;
   }
   .field-label input::placeholder {
-    color: #abb1ab;
+    color: #94a3b8;
   }
   .form-section {
     margin-bottom: 17px;
     display: flex;
     align-items: flex-start;
     gap: 11px;
-    border-bottom: 1px solid #e5e8e2;
+    border-bottom: 1px solid #e2ecea;
     padding-bottom: 13px;
   }
   .form-section > span {
@@ -252,8 +298,8 @@
     width: 27px;
     place-items: center;
     border-radius: 8px;
-    background: #e8edda;
-    color: #5e7034;
+    background: #e6f4f1;
+    color: #1f7a6e;
     font-size: 9px;
     font-weight: 700;
   }
@@ -263,7 +309,7 @@
   }
   .form-section p {
     margin-top: 2px;
-    color: #878e88;
+    color: #64748b;
     font-size: 11px;
   }
   .label-preview {
@@ -272,9 +318,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border: 1px dashed #aeb5ab;
+    border: 1px dashed #94b8b2;
     border-radius: 10px;
-    background: #fafaf7;
+    background: #f4f8f7;
     padding: 13px;
     text-align: center;
     font-size: 10px;
@@ -295,54 +341,54 @@
   .search-input {
     height: 42px;
     width: 100%;
-    border: 1px solid #dce1d9;
+    border: 1px solid #d9e5e3;
     border-radius: 10px;
-    background: #fbfcfa;
+    background: #f4f8f7;
     padding: 0 12px 0 39px;
     font-size: 13px;
   }
   .filter-select {
     height: 42px;
     min-width: 145px;
-    border: 1px solid #dce1d9;
+    border: 1px solid #d9e5e3;
     border-radius: 10px;
-    background: #fbfcfa;
+    background: #f4f8f7;
     padding: 0 12px;
     font-size: 12px;
   }
   .scan-input {
     height: 58px;
     width: 100%;
-    border: 1px solid #dce1d9;
+    border: 1px solid #d9e5e3;
     border-radius: 14px;
-    background: white;
+    background: #ffffff;
     padding: 0 74px 0 50px;
     font-size: 14px;
-    box-shadow: 0 4px 18px rgba(25, 51, 35, 0.05);
+    box-shadow: 0 4px 18px rgba(15, 41, 46, 0.05);
   }
   .product-tile {
-    border: 1px solid #e0e4dc;
+    border: 1px solid #d9e5e3;
     border-radius: 14px;
-    background: white;
+    background: #ffffff;
     padding: 15px;
     text-align: left;
     transition: 0.18s;
   }
   .product-tile:hover {
-    border-color: #9daf6c;
-    box-shadow: 0 5px 18px rgba(25, 51, 35, 0.07);
+    border-color: #2a9d8f;
+    box-shadow: 0 5px 18px rgba(42, 157, 143, 0.1);
     transform: translateY(-2px);
   }
   .discount-chip {
     border-radius: 7px;
     padding: 5px 8px;
-    color: #7b837c;
+    color: #64748b;
     font-size: 10px;
     font-weight: 600;
   }
   .discount-chip.active {
-    background: #dce9ac;
-    color: #30451f;
+    background: #e6f4f1;
+    color: #1f7a6e;
   }
   .payment-button {
     display: flex;
@@ -350,29 +396,29 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    border: 1px solid #dce1d9;
+    border: 1px solid #d9e5e3;
     border-radius: 10px;
-    color: #667068;
+    color: #475569;
     font-size: 12px;
     font-weight: 600;
   }
   .payment-button.active {
-    border-color: #2f5740;
-    background: #eaf0e9;
-    color: #244932;
-    box-shadow: inset 0 0 0 1px #2f5740;
+    border-color: #2a9d8f;
+    background: #e6f4f1;
+    color: #1f7a6e;
+    box-shadow: inset 0 0 0 1px #2a9d8f;
   }
   .tab-button {
     border-radius: 9px;
     padding: 8px 13px;
-    color: #778078;
+    color: #64748b;
     font-size: 12px;
     font-weight: 600;
   }
   .tab-button.active {
-    background: white;
-    color: #243229;
-    box-shadow: 0 1px 3px rgba(20, 40, 29, 0.1);
+    background: #ffffff;
+    color: #0f292e;
+    box-shadow: 0 1px 3px rgba(15, 41, 46, 0.1);
   }
 }
 
@@ -392,6 +438,6 @@
     inset: 0;
     width: 100%;
     border: 0;
-    background: white;
+    background: #ffffff;
   }
 }

@@ -50,6 +50,7 @@ type Screen =
   | "staff"
   | "sessions"
   | "hardware";
+
 type Product = {
   id: string;
   barcode: string;
@@ -66,6 +67,7 @@ type Product = {
   price: number;
   merchantId?: string;
 };
+
 type Sale = {
   id: string;
   at: string;
@@ -86,6 +88,7 @@ type Sale = {
   paymentStatus?: string;
   items: { productId: string; name: string; quantity: number; price: number }[];
 };
+
 type Merchant = {
   id: string;
   name: string;
@@ -98,6 +101,7 @@ type Merchant = {
   balance: number;
   paid: number;
 };
+
 type History = {
   id: string;
   at: string;
@@ -107,6 +111,7 @@ type History = {
   actor?: string;
   amount?: number;
 };
+
 type StaffMember = {
   id: string;
   name: string;
@@ -117,6 +122,7 @@ type StaffMember = {
   lastActive?: string;
   permissions?: StaffPermissions;
 };
+
 type Expense = {
   id: string;
   date: string;
@@ -134,6 +140,7 @@ type Expense = {
   createdBy: string;
   createdAt: string;
 };
+
 type State = {
   products: Product[];
   sales: Sale[];
@@ -143,6 +150,7 @@ type State = {
   expenses: Expense[];
   zReports: ZReport[];
 };
+
 type ParkedCart = {
   id: string;
   label: string;
@@ -302,6 +310,7 @@ function Money({ value }: { value: number }) {
     </span>
   );
 }
+
 const dateTime = (iso: string) =>
   new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -319,6 +328,7 @@ const fallback: State = {
   expenses: [],
   zReports: [],
 };
+
 let requestStaff = { name: "Staff", username: "staff" };
 
 const amharic: Record<string, string> = {
@@ -338,7 +348,6 @@ const amharic: Record<string, string> = {
   "Manager workspace": "የአስተዳዳሪ የስራ ቦታ",
   "Cashier workspace": "የገንዘብ ተቀባይ የስራ ቦታ",
   "Store open": "ሱቁ ክፍት ነው",
-  Switch: "ቀይር",
   "Switch account": "መለያ ቀይር",
   "Sign out": "ውጣ",
   Notifications: "ማሳወቂያዎች",
@@ -386,7 +395,6 @@ const amharic: Record<string, string> = {
   "Current session": "የአሁኑ ክፍለ ጊዜ",
   "Login history": "የመግቢያ ታሪክ",
   "Switch staff account": "የሰራተኛ መለያ ቀይር",
-  "Access permissions": "የመዳረሻ ፈቃዶች",
   "New delivery": "አዲስ ዕቃ",
   "Stock room": "የዕቃ ማከማቻ",
   "Shop spending": "የሱቅ ወጪ",
@@ -622,6 +630,7 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [toast, setToast] = useState("");
   const [showLogin, setShowLogin] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [registerId, setRegisterId] = useState<string>(() => loadRegisterId());
@@ -643,7 +652,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    document.title = "Mewi Trading · Shop Management";
+    document.title = "Nova POS · Retail & Inventory";
   }, []);
 
   useEffect(() => {
@@ -691,9 +700,9 @@ export default function App() {
 
   if (checkingAuth) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#f8fafc] p-8">
+      <div className="grid min-h-screen place-items-center bg-[#f4f8f7] p-8">
         <div className="w-full max-w-md text-center">
-          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[#22c55e] text-[#1e293b]">
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[#2A9D8F] text-white">
             <Icon name="trend" />
           </div>
           <p className="text-sm font-medium text-[#64748b]">
@@ -755,6 +764,7 @@ export default function App() {
     { id: "sessions", label: t("Session control") },
     { id: "hardware", label: t("Hardware") },
   ];
+
   const roleProfile = {
     name: staff.name,
     initials: staff.name
@@ -763,8 +773,10 @@ export default function App() {
       .slice(0, 2)
       .join(""),
   };
+
   const canOpen = (item: { id: Screen }) =>
     role === "owner" || activePermissions.screens.includes(item.id);
+
   const notifications = [
     ...data.products
       .filter((product) => product.quantity <= product.lowAt)
@@ -794,85 +806,106 @@ export default function App() {
         tone: "warning",
       })),
     ...data.history
-      .filter((entry) => entry.type === "Login" || entry.type === "Price")
+      .filter((entry) => entry.type === "Price")
       .slice(0, 3)
       .map((entry) => ({
         id: `history-${entry.id}`,
         title: entry.title,
         detail: `${entry.actor || "System"} · ${dateTime(entry.at)}`,
-        icon: entry.type === "Login" ? "user" : "trend",
+        icon: "trend",
         tone: "info",
       })),
   ].slice(0, 8);
+
   const unreadCount = notificationsRead ? 0 : notifications.length;
 
   return (
     <LanguageContext.Provider value={{ language, t }}>
-      <div className="min-h-screen bg-[#f8fafc] text-[#0f172a]">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-[246px] flex-col bg-[#1e293b] px-4 py-5 text-white lg:flex">
-          <div className="mb-9 flex items-center gap-3 px-2">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
-              <Icon name="trend" />
-            </div>
-            <div>
-              <div className="font-display text-[20px] leading-none">
-                Mewi Trading
+      <div className="min-h-screen bg-[#f4f8f7] text-[#0f172a]">
+        {sidebarOpen && (
+          <aside className="fixed inset-y-0 left-0 z-30 flex w-[246px] flex-col bg-[#0F292E] px-4 py-5 text-white shadow-xl">
+            <div className="mb-8 flex items-center justify-between gap-2 px-2">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#2A9D8F] text-white">
+                  <Icon name="trend" />
+                </div>
+                <div>
+                  <div className="font-display text-[20px] leading-none">
+                    Nova POS
+                  </div>
+                  <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/50">
+                    {branchName}
+                  </div>
+                </div>
               </div>
-              <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
-                {t("Shop management")}
-              </div>
-            </div>
-          </div>
-          <nav className="space-y-1">
-            {nav.filter(canOpen).map((item) => (
               <button
-                key={item.id}
-                onClick={() => setScreen(item.id)}
-                className={`nav-item ${screen === item.id ? "active" : ""}`}
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="rounded-lg px-2 py-1 text-xs font-bold text-white/60 hover:bg-white/10 hover:text-white"
+                title="Hide sidebar"
               >
-                <Icon name={item.id} />
-                <span>{item.label}</span>
-                {screen === item.id && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
-                )}
+                ✕
               </button>
-            ))}
-          </nav>
-          <div className="mt-auto space-y-1">
-            <button
-              onClick={() => setShowLogin(true)}
-              className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
-            >
-              <div className="grid h-9 w-9 place-items-center rounded-full bg-[#eed8bd] text-xs font-bold text-[#6b4227]">
-                {roleProfile.initials}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">
-                  {roleProfile.name}
+            </div>
+            <nav className="space-y-1 overflow-y-auto">
+              {nav.filter(canOpen).map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setScreen(item.id)}
+                  className={`nav-item ${screen === item.id ? "active" : ""}`}
+                >
+                  <Icon name={item.id} />
+                  <span>{item.label}</span>
+                  {screen === item.id && (
+                    <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2A9D8F]" />
+                  )}
+                </button>
+              ))}
+            </nav>
+            <div className="mt-auto space-y-1 pt-3">
+              <button
+                type="button"
+                onClick={() => setScreen("sessions")}
+                className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
+              >
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-[#2A9D8F]/25 text-xs font-bold text-[#8ee3d7]">
+                  {roleProfile.initials}
                 </div>
-                <div className="text-[11px] capitalize text-white/45">
-                  {role}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">
+                    {roleProfile.name}
+                  </div>
+                  <div className="text-[11px] capitalize text-white/50">
+                    {role}
+                  </div>
                 </div>
-              </div>
-              <span className="text-[10px] text-white/45">{t("Switch")}</span>
-            </button>
-            <button
-              onClick={handleSignOut}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
-            >
-              <Icon name="logout" size={15} />
-              <span>{t("Sign out")}</span>
-            </button>
-          </div>
-        </aside>
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
+              >
+                <Icon name="logout" size={15} />
+                <span>{t("Sign out")}</span>
+              </button>
+            </div>
+          </aside>
+        )}
 
-        <main className="min-h-screen lg:pl-[246px]">
-          <header className="sticky top-0 z-20 flex h-[74px] items-center border-b border-[#e2e8f0] bg-[#f8fafc]/95 px-5 backdrop-blur md:px-8">
-            <button className="mr-3 grid h-10 w-10 place-items-center rounded-xl bg-[#1e293b] text-white lg:hidden">
-              <Icon name={screen} />
+        <main
+          className={`min-h-screen transition-all ${sidebarOpen ? "lg:pl-[246px]" : "lg:pl-0"}`}
+        >
+          <header className="sticky top-0 z-20 flex h-[74px] items-center border-b border-[#d9e5e3] bg-[#f4f8f7]/95 px-5 backdrop-blur md:px-8">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((prev) => !prev)}
+              className="glass-button mr-3 px-3! text-xs! font-bold! text-[#0F292E]"
+              title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            >
+              {sidebarOpen ? "☰ Hide" : "☰ Menu"}
             </button>
             <div className="flex-1">
-              <div className="text-[11px] font-semibold uppercase tracking-[.15em] text-[#788078]">
+              <div className="text-[11px] font-semibold uppercase tracking-[.15em] text-[#64748b]">
                 {role === "owner"
                   ? t("Owner workspace")
                   : role === "manager"
@@ -883,29 +916,29 @@ export default function App() {
                 {nav.find((n) => n.id === screen)?.label}
               </h1>
             </div>
-            <div className="hidden items-center gap-2 rounded-full border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#677069] sm:flex">
-              <span className="h-2 w-2 rounded-full bg-[#6caf68]" />{" "}
+            <div className="hidden items-center gap-2 rounded-full border border-[#d9e5e3] bg-white px-3 py-2 text-xs text-[#475569] sm:flex">
+              <span className="h-2 w-2 rounded-full bg-[#2A9D8F]" />{" "}
               {t("Store open")} · {branchName} · {registerId}
             </div>
             <button
               onClick={() => setLanguage(language === "en" ? "am" : "en")}
-              className="ml-2 flex h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] transition hover:border-[#86efac]"
+              className="ml-2 flex h-10 items-center gap-1.5 rounded-full border border-[#d9e5e3] bg-white px-3 text-[11px] font-bold text-[#475569] transition hover:border-[#2A9D8F]"
               aria-label={
                 language === "en" ? "Switch to Amharic" : "Switch to English"
               }
             >
-              <span className={language === "en" ? "text-[#16a34a]" : ""}>
+              <span className={language === "en" ? "text-[#1F7A6E]" : ""}>
                 EN
               </span>
               <span className="text-[#cbd5e1]">/</span>
-              <span className={language === "am" ? "text-[#16a34a]" : ""}>
+              <span className={language === "am" ? "text-[#1F7A6E]" : ""}>
                 አማ
               </span>
             </button>
             <div className="relative ml-3">
               <button
                 onClick={() => setNotificationsOpen((open) => !open)}
-                className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#536057] transition ${notificationsOpen ? "border-[#22c55e] ring-2 ring-[#bbf7d0]" : "border-[#e2e8f0]"}`}
+                className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#475569] transition ${notificationsOpen ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/25" : "border-[#d9e5e3]"}`}
                 aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
               >
                 <Icon name="bell" />
@@ -916,7 +949,7 @@ export default function App() {
                 )}
               </button>
               {notificationsOpen && (
-                <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-2xl">
+                <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#d9e5e3] bg-white shadow-2xl">
                   <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
                     <div>
                       <h3 className="text-sm font-bold">
@@ -931,7 +964,7 @@ export default function App() {
                     {unreadCount > 0 && (
                       <button
                         onClick={() => setNotificationsRead(true)}
-                        className="text-[11px] font-semibold text-[#15803d]"
+                        className="text-[11px] font-semibold text-[#1F7A6E]"
                       >
                         {t("Mark all read")}
                       </button>
@@ -954,14 +987,14 @@ export default function App() {
                             if (notification.id.startsWith("history-"))
                               setScreen("history");
                           }}
-                          className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f8fafc]"
+                          className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f4f8f7]"
                         >
                           <span
                             className={`grid h-9 w-9 flex-none place-items-center rounded-xl ${
                               notification.tone === "warning"
                                 ? "bg-[#fef2f2] text-[#dc2626]"
                                 : notification.tone === "money"
-                                  ? "bg-[#f0fdf4] text-[#16a34a]"
+                                  ? "bg-[#e6f4f1] text-[#1F7A6E]"
                                   : "bg-[#eff6ff] text-[#2563eb]"
                             }`}
                           >
@@ -976,13 +1009,13 @@ export default function App() {
                             </span>
                           </span>
                           {!notificationsRead && (
-                            <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[#22c55e]" />
+                            <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[#2A9D8F]" />
                           )}
                         </button>
                       ))
                     ) : (
                       <div className="p-8 text-center">
-                        <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#f0fdf4] text-[#16a34a]">
+                        <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
                           <Icon name="check" />
                         </div>
                         <p className="text-sm font-semibold">
@@ -999,15 +1032,17 @@ export default function App() {
               )}
             </div>
             <button
-              onClick={() => setShowLogin(true)}
-              className="ml-2 flex h-10 items-center gap-2 rounded-full bg-[#eed8bd] px-3 text-xs font-bold text-[#6b4227] lg:hidden"
+              type="button"
+              onClick={() => setScreen("sessions")}
+              className="ml-2 flex h-10 items-center gap-2 rounded-full bg-[#e6f4f1] px-3 text-xs font-bold text-[#1F7A6E] lg:hidden"
+              title={roleProfile.name}
             >
               {roleProfile.initials}
-              <span className="hidden sm:inline">{t("Switch account")}</span>
             </button>
             <button
+              type="button"
               onClick={handleSignOut}
-              className="ml-2 grid h-10 w-10 place-items-center rounded-full border border-[#e2e8f0] bg-white text-[#dc2626] transition hover:bg-[#fef2f2] lg:hidden"
+              className="ml-2 grid h-10 w-10 place-items-center rounded-full border border-[#d9e5e3] bg-white text-[#dc2626] transition hover:bg-[#fef2f2] lg:hidden"
               aria-label={t("Sign out")}
               title={t("Sign out")}
             >
@@ -1101,8 +1136,6 @@ export default function App() {
             {screen === "sessions" && (
               <SessionControl
                 data={data}
-                staff={staff}
-                role={role}
                 onSwitch={() => setShowLogin(true)}
                 onSignOut={handleSignOut}
               />
@@ -1119,12 +1152,13 @@ export default function App() {
             )}
           </div>
         </main>
-        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1 overflow-x-auto rounded-2xl bg-[#1e293b] p-2 text-white shadow-xl lg:hidden">
+
+        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1 overflow-x-auto rounded-2xl bg-[#0F292E] p-2 text-white shadow-xl lg:hidden">
           {nav.filter(canOpen).map((item) => (
             <button
               key={item.id}
               onClick={() => setScreen(item.id)}
-              className={`flex h-12 min-w-[72px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2 ${screen === item.id ? "bg-[#22c55e] text-[#1e293b]" : "text-white/60"}`}
+              className={`flex h-12 min-w-[72px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2 ${screen === item.id ? "bg-[#2A9D8F] text-white" : "text-white/60"}`}
             >
               <Icon name={item.id} size={17} />
               <span className="max-w-[68px] truncate text-[9px]">
@@ -1133,14 +1167,16 @@ export default function App() {
             </button>
           ))}
         </div>
+
         {toast && (
-          <div className="fixed bottom-20 right-5 z-50 flex items-center gap-2 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-2xl lg:bottom-6">
-            <span className="text-[#22c55e]">
+          <div className="fixed bottom-20 right-5 z-50 flex items-center gap-2 rounded-xl bg-[#0F292E] px-4 py-3 text-sm text-white shadow-2xl lg:bottom-6">
+            <span className="text-[#2A9D8F]">
               <Icon name="check" size={17} />
             </span>
             {toast}
           </div>
         )}
+
         {showLogin && (
           <StaffLogin
             onClose={() => setShowLogin(false)}
@@ -1177,6 +1213,9 @@ export default function App() {
   );
 }
 
+// ============================================================================
+// BRAND-STYLED SPLIT LOGIN PAGE (MATCHES RESTAURANT POS + NOVA POS TEAL THEME)
+// ============================================================================
 function LoginPage({
   language,
   onToggleLanguage,
@@ -1192,6 +1231,7 @@ function LoginPage({
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
   async function handleSubmit(event: FormEvent) {
@@ -1211,142 +1251,124 @@ function LoginPage({
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#f8fafc] lg:grid lg:grid-cols-2">
-      <div className="w-full bg-[#1e293b] px-5 pb-14 pt-6 text-white lg:hidden">
-        <div className="mx-auto max-w-sm">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
-                <Icon name="trend" />
-              </div>
-              <div className="min-w-0">
-                <div className="truncate font-display text-base leading-tight">
-                  Mewi Trading
-                </div>
-                <div className="mt-0.5 text-[10px] uppercase tracking-[.18em] text-white/50">
-                  Shop management
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-[11px] font-bold text-white/80"
-            >
-              <span className={language === "en" ? "text-[#22c55e]" : ""}>
-                EN
-              </span>
-              <span className="text-white/30">/</span>
-              <span className={language === "am" ? "text-[#22c55e]" : ""}>
-                አማ
-              </span>
-            </button>
-          </div>
-          <p className="mt-5 text-[11px] font-semibold uppercase tracking-[.18em] text-[#22c55e]">
-            Retail POS & Inventory
-          </p>
-          <p className="mt-1.5 text-sm leading-snug text-white/75">
-            {language === "am"
-              ? "የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::"
-              : "Sign in to open the register or manage stock."}
-          </p>
-        </div>
-      </div>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f4f8f7] p-4 md:p-8">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[#2A9D8F]/20 blur-3xl" />
 
-      <div className="hidden flex-col justify-between bg-[#1e293b] p-12 text-white lg:flex">
-        <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#22c55e] text-[#1e293b]">
-            <Icon name="trend" />
-          </div>
+      <div className="relative z-10 grid w-full max-w-5xl overflow-hidden rounded-[28px] border border-[#d9e5e3] bg-white shadow-2xl md:grid-cols-[420px_1fr]">
+        <div className="flex flex-col justify-between bg-gradient-to-b from-[#1F7A6E] to-[#0F292E] p-7 text-white md:p-8">
           <div>
-            <div className="font-display text-2xl leading-none">
-              Mewi Trading
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#99f6e4]">
+              <span>Nova POS</span>
             </div>
-            <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/45">
-              Shop management
-            </div>
+            <h1 className="mt-5 font-display text-3xl leading-tight md:text-4xl">
+              Simplify management with our dashboard
+            </h1>
+            <p className="mt-3 text-xs leading-relaxed text-white/80 sm:text-sm">
+              {language === "am"
+                ? "የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም።"
+                : "Manage retail checkout, barcode labels, stock receiving, suppliers, and live reports from one workspace."}
+            </p>
           </div>
         </div>
-        <div className="max-w-md">
-          <p className="text-xs font-semibold uppercase tracking-[.2em] text-[#22c55e]">
-            Retail POS & Inventory
-          </p>
-          <h1 className="mt-3 font-display text-4xl leading-tight">
-            Sign in to open the register or manage stock.
-          </h1>
-          <p className="mt-4 font-display text-3xl leading-tight">
-            የሱቅ አስተዳደር ፣ የሽያጭ እና የክምችት ቁጥጥር ሲስተም::
-          </p>
-        </div>
-        <div className="text-xs text-white/40">Mewi Trading LLC</div>
-      </div>
-
-      <div className="relative -mt-8 flex flex-1 flex-col items-center justify-between px-5 pb-8 lg:mt-0 lg:justify-center lg:p-6">
-        <button
-          type="button"
-          onClick={onToggleLanguage}
-          className="absolute right-6 top-6 hidden h-10 items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white px-3 text-[11px] font-bold text-[#475569] hover:border-[#86efac] lg:flex"
-        >
-          <span className={language === "en" ? "text-[#16a34a]" : ""}>EN</span>
-          <span className="text-[#cbd5e1]">/</span>
-          <span className={language === "am" ? "text-[#16a34a]" : ""}>አማ</span>
-        </button>
 
         <form
           onSubmit={handleSubmit}
-          className="w-full max-w-sm rounded-3xl border border-[#e2e8f0] bg-white p-6 shadow-xl sm:p-8"
+          className="relative flex flex-col justify-center p-7 sm:p-10 md:px-12"
         >
-          <div className="mb-6">
-            <p className="eyebrow">Staff sign in</p>
-            <h2 className="font-display text-3xl text-[#0f172a]">
-              Welcome back
-            </h2>
-            <p className="mt-1 text-xs text-[#64748b]">
-              Sign in with your staff email and password.
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            <label className="field-label">
-              Email address
-              <input
-                autoFocus
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                required
-              />
-            </label>
-            <label className="field-label">
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-              />
-            </label>
-          </div>
-
           <button
-            disabled={signingIn}
-            className="primary-button mt-6 w-full justify-center"
+            type="button"
+            onClick={onToggleLanguage}
+            className="glass-button absolute right-6 top-6 h-9! px-3! text-[11px]! font-bold! text-[#475569] hover:text-[#1F7A6E]"
           >
-            {signingIn ? "Signing in…" : "Sign in"}
+            <span className={language === "en" ? "text-[#1F7A6E]" : ""}>
+              EN
+            </span>
+            <span className="text-[#cbd5e1]">/</span>
+            <span className={language === "am" ? "text-[#1F7A6E]" : ""}>
+              አማ
+            </span>
           </button>
-        </form>
 
-        <p className="mt-6 text-center text-[11px] text-[#94a3b8] lg:hidden">
-          Mewi Trading LLC · Dubai
-        </p>
+          <div className="mx-auto w-full max-w-sm">
+            <div className="mb-6 text-center">
+              <div className="mx-auto mb-3 flex items-center justify-center gap-2">
+                <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#2A9D8F] text-white shadow-xs">
+                  <Icon name="trend" size={18} />
+                </div>
+                <span className="font-display text-2xl font-bold text-[#0F292E]">
+                  Nova POS
+                </span>
+              </div>
+              <h2 className="font-display text-2xl font-bold text-[#0F292E]">
+                Welcome Back
+              </h2>
+              <p className="mt-1 text-xs text-[#64748b]">
+                Please Login to your account
+              </p>
+            </div>
 
-        {toast && (
-          <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-2xl">
-            {toast}
+            <div className="space-y-3.5">
+              <div>
+                <input
+                  type="email"
+                  required
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email"
+                  className="w-full rounded-xl border border-[#d9e5e3] bg-[#f4f8f7] px-4 py-3 text-sm text-[#0f172a] placeholder-[#94a3b8] focus:border-[#2A9D8F] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="relative flex items-center">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password"
+                    className="w-full rounded-xl border border-[#d9e5e3] bg-[#f4f8f7] px-4 py-3 pr-14 text-sm text-[#0f172a] placeholder-[#94a3b8] focus:border-[#2A9D8F] focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3 text-xs font-bold text-[#64748b] hover:text-[#1F7A6E]"
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+                <div className="mt-1.5 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      notify(
+                        "Ask your administrator to reset your password in Staff or Supabase Auth",
+                      )
+                    }
+                    className="text-[11px] font-semibold text-[#64748b] hover:text-[#1F7A6E]"
+                  >
+                    Forgot Password
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              disabled={signingIn}
+              className="primary-button glass-button-accent mt-3 w-full justify-center py-3!"
+            >
+              {signingIn ? "Logging in…" : "Login"}
+            </button>
+
+            {toast && (
+              <p className="mt-3 rounded-xl bg-[#fef2f2] px-3 py-2 text-center text-xs font-semibold text-[#dc2626]">
+                {toast}
+              </p>
+            )}
           </div>
-        )}
+        </form>
       </div>
     </div>
   );
@@ -1428,12 +1450,12 @@ function StaffLogin({
           </label>
         </div>
         <div className="mt-5 rounded-xl bg-[#f8fafc] p-3 text-[11px] leading-relaxed text-[#64748b]">
-          Every sign-in is recorded in the owner activity history with the staff
-          member and time.
+          Every sign-in is recorded in the login history with the staff member
+          and time.
         </div>
         <button
           disabled={signingIn}
-          className="primary-button mt-5 w-full justify-center"
+          className="primary-button glass-button-accent mt-5 w-full justify-center"
         >
           {signingIn ? "Starting session…" : "Sign in"}
         </button>
@@ -1467,6 +1489,7 @@ function Dashboard({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dayYear, dayMonth, dayDate] = selectedDay.split("-").map(Number);
   const [monthYear, monthIndex] = selectedMonth.split("-").map(Number);
+
   const filteredSales = data.sales.filter((sale) => {
     const date = new Date(sale.at);
     if (period === "day") {
@@ -1483,6 +1506,7 @@ function Dashboard({
     }
     return date.getFullYear() === selectedYear;
   });
+
   const filteredExpenses = data.expenses.filter((expense) => {
     if (expense.status !== "approved") return false;
     const date = new Date(`${expense.date}T00:00:00`);
@@ -1500,6 +1524,7 @@ function Dashboard({
     }
     return date.getFullYear() === selectedYear;
   });
+
   const revenue = filteredSales.reduce((n, sale) => n + sale.total, 0);
   const profit = filteredSales.reduce((n, sale) => n + (sale.profit || 0), 0);
   const cost = Math.max(0, revenue - profit);
@@ -1517,6 +1542,7 @@ function Dashboard({
   const stockHealth = data.products.length
     ? Math.round((healthyProducts / data.products.length) * 100)
     : 100;
+
   const categories = useMemo(() => {
     const totals: Record<string, number> = {};
     filteredSales.forEach((s) =>
@@ -1528,6 +1554,7 @@ function Dashboard({
     );
     return Object.entries(totals).sort((a, b) => b[1] - a[1]);
   }, [data.products, filteredSales]);
+
   const series = useMemo(() => {
     const revenueValues = Array(12).fill(0) as number[];
     const costValues = Array(12).fill(0) as number[];
@@ -1544,6 +1571,7 @@ function Dashboard({
     });
     return { revenue: revenueValues, cost: costValues };
   }, [filteredSales, period]);
+
   const seriesMax = Math.max(...series.revenue, ...series.cost, 1);
   const bars = series.revenue.map((value) =>
     value ? Math.max(12, Math.round((value / seriesMax) * 100)) : 4,
@@ -1558,6 +1586,7 @@ function Dashboard({
   const profitShare = revenue
     ? Math.max(0, Math.min(100, Math.round((profit / revenue) * 100)))
     : 0;
+
   const periodName =
     period === "day"
       ? new Intl.DateTimeFormat(language === "am" ? "am-ET" : "en-US", {
@@ -1571,12 +1600,14 @@ function Dashboard({
             year: "numeric",
           }).format(new Date(monthYear, monthIndex - 1, 1))
         : String(selectedYear);
+
   const chartLabels =
     period === "day"
       ? ["12 AM", "6 AM", "12 PM", "6 PM"]
       : period === "month"
         ? ["1st", "10th", "20th", "30th"]
         : ["Jan", "Apr", "Aug", "Dec"];
+
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -1599,7 +1630,7 @@ function Dashboard({
           <div className="relative">
             <button
               onClick={() => setCalendarOpen((open) => !open)}
-              className={`secondary-button ${calendarOpen ? "border-[#22c55e] ring-2 ring-[#bbf7d0]" : ""}`}
+              className={`glass-button ${calendarOpen ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/25" : ""}`}
             >
               <Icon name="calendar" /> {periodName}
             </button>
@@ -1687,13 +1718,13 @@ function Dashboard({
                       setSelectedMonth(localDateKey(now).slice(0, 7));
                       setSelectedYear(now.getFullYear());
                     }}
-                    className="secondary-button flex-1 justify-center"
+                    className="glass-button flex-1 justify-center"
                   >
                     {t("Current")}
                   </button>
                   <button
                     onClick={() => setCalendarOpen(false)}
-                    className="primary-button flex-1 justify-center"
+                    className="primary-button glass-button-accent flex-1 justify-center"
                   >
                     {t("Apply")}
                   </button>
@@ -1703,12 +1734,13 @@ function Dashboard({
           </div>
           <button
             onClick={() => setScreen("cashier")}
-            className="primary-button"
+            className="primary-button glass-button-accent"
           >
             <Icon name="cashier" /> {t("Open register")}
           </button>
         </div>
       </div>
+
       <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label={`${periodName} ${t("Revenue")}`}
@@ -1758,7 +1790,7 @@ function Dashboard({
         />
         <div className="card relative overflow-hidden p-5">
           <div className="mb-5 flex items-start justify-between">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#f0fdf4] text-[#16a34a]">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#e6f4f1] text-[#1F7A6E]">
               <Icon name="inventory" />
             </div>
             <span
@@ -1779,7 +1811,7 @@ function Dashboard({
             <div
               className={`h-full rounded-full transition-all ${
                 stockHealth >= 80
-                  ? "bg-[#22c55e]"
+                  ? "bg-[#2A9D8F]"
                   : stockHealth >= 50
                     ? "bg-[#eab308]"
                     : "bg-[#ef4444]"
@@ -1793,6 +1825,7 @@ function Dashboard({
           </p>
         </div>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-[1.55fr_.85fr]">
         <section className="card p-5 md:p-6">
           <div className="mb-7 flex items-start justify-between">
@@ -1814,7 +1847,7 @@ function Dashboard({
               >
                 <div
                   style={{ height: `${h}%` }}
-                  className={`w-full rounded-t-md transition-all group-hover:opacity-80 ${i === 10 ? "bg-[#22c55e]" : "bg-[#15803d]"}`}
+                  className={`w-full rounded-t-md transition-all group-hover:opacity-80 ${i === 10 ? "bg-[#2A9D8F]" : "bg-[#1F7A6E]"}`}
                 />
               </div>
             ))}
@@ -1825,6 +1858,7 @@ function Dashboard({
             ))}
           </div>
         </section>
+
         <section className="card p-5 md:p-6">
           <div className="mb-5 flex items-start justify-between">
             <div>
@@ -1851,7 +1885,7 @@ function Dashboard({
                   cy="64"
                   r="52"
                   fill="none"
-                  stroke="#22c55e"
+                  stroke="#2A9D8F"
                   strokeWidth="14"
                   strokeLinecap="round"
                   strokeDasharray={`${profitShare * 3.267} 326.7`}
@@ -1867,9 +1901,9 @@ function Dashboard({
               </div>
             </div>
             <div className="mt-4 grid w-full grid-cols-2 gap-3">
-              <div className="rounded-xl bg-[#f0fdf4] p-3">
+              <div className="rounded-xl bg-[#e6f4f1] p-3">
                 <div className="mb-1 flex items-center gap-1.5 text-[10px] text-[#64748b]">
-                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Gross
+                  <span className="h-2 w-2 rounded-full bg-[#2A9D8F]" /> Gross
                   profit
                 </div>
                 <div className="font-semibold">
@@ -1888,6 +1922,7 @@ function Dashboard({
             </div>
           </div>
         </section>
+
         <section className="card p-5 md:p-6">
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -1898,7 +1933,7 @@ function Dashboard({
             </div>
             <div className="flex gap-3 text-[10px] font-semibold text-[#64748b]">
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Revenue
+                <span className="h-2 w-2 rounded-full bg-[#2A9D8F]" /> Revenue
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-[#94a3b8]" /> Cost
@@ -1935,7 +1970,7 @@ function Dashboard({
               <polyline
                 points={chartPoints(series.revenue)}
                 fill="none"
-                stroke="#22c55e"
+                stroke="#2A9D8F"
                 strokeWidth="4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -1949,7 +1984,7 @@ function Dashboard({
                     cy={170 - (value / seriesMax) * 145}
                     r="4"
                     fill="white"
-                    stroke="#16a34a"
+                    stroke="#1F7A6E"
                     strokeWidth="3"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -1963,6 +1998,7 @@ function Dashboard({
             ))}
           </div>
         </section>
+
         <section className="card p-5 md:p-6">
           <div className="mb-5 flex items-start justify-between">
             <div>
@@ -1983,7 +2019,7 @@ function Dashboard({
                   </div>
                   <div className="h-2.5 overflow-hidden rounded-full bg-[#edf0ea]">
                     <div
-                      className={`h-full rounded-full ${index === 0 ? "bg-[#22c55e]" : "bg-[#16a34a]"}`}
+                      className={`h-full rounded-full ${index === 0 ? "bg-[#2A9D8F]" : "bg-[#1F7A6E]"}`}
                       style={{
                         width: `${Math.max(18, (count / Number(categories[0][1])) * 100)}%`,
                       }}
@@ -2006,6 +2042,7 @@ function Dashboard({
             </div>
           )}
         </section>
+
         <section className="card overflow-hidden xl:col-span-2">
           <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
             <div>
@@ -2072,26 +2109,26 @@ function Metric({
 }) {
   return (
     <div
-      className={`card relative overflow-hidden p-5 ${accent ? "bg-[#166534] text-white" : ""}`}
+      className={`card relative overflow-hidden p-5 ${accent ? "bg-[#1F7A6E] text-white" : ""}`}
     >
       <div
-        className={`mb-7 grid h-10 w-10 place-items-center rounded-xl ${accent ? "bg-[#22c55e] text-[#166534]" : warning ? "bg-[#fce6dd] text-[#c05c39]" : "bg-[#f1f5f9] text-[#166534]"}`}
+        className={`mb-7 grid h-10 w-10 place-items-center rounded-xl ${accent ? "bg-[#2A9D8F] text-white" : warning ? "bg-[#fce6dd] text-[#c05c39]" : "bg-[#e6f4f1] text-[#1F7A6E]"}`}
       >
         <Icon name={icon} />
       </div>
       <p
-        className={`text-xs font-medium ${accent ? "text-white/55" : "text-[#7a827b]"}`}
+        className={`text-xs font-medium ${accent ? "text-white/75" : "text-[#7a827b]"}`}
       >
         {label}
       </p>
       <div className="mt-1 font-display text-[30px]">{value}</div>
       <p
-        className={`mt-1 text-[11px] ${accent ? "text-[#22c55e]" : warning ? "text-[#c05c39]" : "text-[#6b756d]"}`}
+        className={`mt-1 text-[11px] ${accent ? "text-[#99f6e4]" : warning ? "text-[#c05c39]" : "text-[#6b756d]"}`}
       >
         {note}
       </p>
       {accent && (
-        <div className="absolute -bottom-8 -right-5 h-28 w-28 rounded-full border-[18px] border-white/5" />
+        <div className="absolute -bottom-8 -right-5 h-28 w-28 rounded-full border-[18px] border-white/10" />
       )}
     </div>
   );
@@ -2188,7 +2225,7 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
             required
           />
         </label>
-        <button className="primary-button">
+        <button className="primary-button glass-button-accent">
           <Icon name="plus" /> Add category
         </button>
       </form>
@@ -2235,7 +2272,7 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
                   <td>
                     <div className="flex gap-1.5">
                       <input
-                        className="w-full rounded-lg border border-[#cbd5e1] bg-[#fbfcfa] px-2.5 py-1.5 text-xs text-[#0f172a] focus:border-[#16a34a] focus:outline-none"
+                        className="w-full rounded-lg border border-[#cbd5e1] bg-[#fbfcfa] px-2.5 py-1.5 text-xs text-[#0f172a] focus:border-[#2A9D8F] focus:outline-none"
                         value={subInputs[cat.id] || ""}
                         onChange={(e) =>
                           setSubInputs((prev) => ({
@@ -2254,7 +2291,7 @@ function CategoriesPage({ notify }: { notify: (message: string) => void }) {
                       <button
                         type="button"
                         onClick={() => addSubcategory(cat.id)}
-                        className="secondary-button shrink-0 py-1.5! px-3! text-xs!"
+                        className="glass-button shrink-0 py-1.5! px-3! text-xs!"
                       >
                         Add
                       </button>
@@ -2401,6 +2438,7 @@ function Receiving({
       setSaving(false);
     }
   }
+
   async function printLabels() {
     if (!label) return;
     try {
@@ -2422,6 +2460,7 @@ function Receiving({
       window.print();
     }
   }
+
   return (
     <div className="mx-auto max-w-[1200px]">
       <div className="mb-7">
@@ -2462,7 +2501,7 @@ function Receiving({
             <button
               type="button"
               onClick={() => setShowQuickMerchant(true)}
-              className="secondary-button shrink-0"
+              className="glass-button shrink-0"
             >
               <Icon name="plus" size={16} /> New merchant
             </button>
@@ -2645,7 +2684,10 @@ function Receiving({
             </label>
           </div>
           <div className="mt-7 flex justify-end">
-            <button disabled={saving} className="primary-button">
+            <button
+              disabled={saving}
+              className="primary-button glass-button-accent"
+            >
               {saving ? (
                 "Saving…"
               ) : (
@@ -2712,7 +2754,7 @@ function Receiving({
             {label && (
               <div className="label-preview">
                 <div className="text-[10px] uppercase tracking-widest">
-                  Mewi Trading
+                  Nova POS
                 </div>
                 <strong>{label.name}</strong>
                 <span>
@@ -2730,7 +2772,7 @@ function Receiving({
             <button
               disabled={!label}
               onClick={printLabels}
-              className="secondary-button mt-4 w-full"
+              className="glass-button mt-4 w-full justify-center"
             >
               <Icon name="printer" /> Print {label?.quantity || 0} labels
             </button>
@@ -2858,13 +2900,13 @@ function Receiving({
               <button
                 type="button"
                 onClick={() => setShowQuickMerchant(false)}
-                className="secondary-button flex-1 justify-center"
+                className="glass-button flex-1 justify-center"
               >
                 Cancel
               </button>
               <button
                 disabled={creatingMerchant}
-                className="primary-button flex-1 justify-center"
+                className="primary-button glass-button-accent flex-1 justify-center"
               >
                 {creatingMerchant ? "Saving…" : "Save & select"}
               </button>
@@ -2888,7 +2930,7 @@ function Summary({
   return (
     <div className="flex justify-between">
       <span className="text-[#747d75]">{label}</span>
-      <span className={strong ? "font-bold text-[#15803d]" : "font-medium"}>
+      <span className={strong ? "font-bold text-[#1F7A6E]" : "font-medium"}>
         {value}
       </span>
     </div>
@@ -3088,13 +3130,13 @@ function Inventory({
           <button
             type="button"
             onClick={() => setEditing(null)}
-            className="secondary-button flex-1 justify-center"
+            className="glass-button flex-1 justify-center"
           >
             Cancel
           </button>
           <button
             disabled={saving}
-            className="primary-button flex-1 justify-center"
+            className="primary-button glass-button-accent flex-1 justify-center"
           >
             {saving ? "Saving…" : "Update price"}
           </button>
@@ -3191,7 +3233,7 @@ function Inventory({
           </div>
         </div>
 
-        <div className="mt-5 rounded-xl bg-[#f0fdf4] p-3 text-xs text-[#166534]">
+        <div className="mt-5 rounded-xl bg-[#e6f4f1] p-3 text-xs text-[#1F7A6E]">
           New stock total will be{" "}
           <strong>
             {restocking.quantity +
@@ -3205,13 +3247,13 @@ function Inventory({
           <button
             type="button"
             onClick={() => setRestocking(null)}
-            className="secondary-button flex-1 justify-center"
+            className="glass-button flex-1 justify-center"
           >
             Cancel
           </button>
           <button
             disabled={saving}
-            className="primary-button flex-1 justify-center"
+            className="primary-button glass-button-accent flex-1 justify-center"
           >
             {saving ? (
               "Restocking…"
@@ -3249,10 +3291,7 @@ function Inventory({
     return (
       <div className="mx-auto max-w-[1200px]">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <button
-            onClick={() => setSelectedId(null)}
-            className="secondary-button"
-          >
+          <button onClick={() => setSelectedId(null)} className="glass-button">
             <span className="inline-flex rotate-180">
               <Icon name="arrow" size={16} />
             </span>
@@ -3262,7 +3301,7 @@ function Inventory({
             {canRestock && (
               <button
                 onClick={() => openRestock(selected)}
-                className="primary-button"
+                className="primary-button glass-button-accent"
               >
                 <Icon name="plus" /> Restock item
               </button>
@@ -3273,14 +3312,14 @@ function Inventory({
                   setEditing(selected);
                   setNewPrice(String(selected.price));
                 }}
-                className="secondary-button"
+                className="glass-button"
               >
                 Edit selling price
               </button>
             )}
             <button
               onClick={() => handlePrintLabels(selected)}
-              className="secondary-button"
+              className="glass-button"
             >
               <Icon name="printer" /> Print labels
             </button>
@@ -3341,11 +3380,11 @@ function Inventory({
                         <Money value={selected.cost} />
                       </p>
                     </div>
-                    <div className="rounded-2xl bg-[#f0fdf4] p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#15803d]">
+                    <div className="rounded-2xl bg-[#e6f4f1] p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#1F7A6E]">
                         Unit profit & margin
                       </p>
-                      <p className="mt-1 font-display text-2xl text-[#166534]">
+                      <p className="mt-1 font-display text-2xl text-[#0F292E]">
                         <Money value={unitProfit || 0} />{" "}
                         <span className="text-xs font-semibold">
                           ({marginPct}%)
@@ -3377,7 +3416,7 @@ function Inventory({
 
             <section className="card p-6">
               <div className="mb-4 flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#f0fdf4] text-[#166534]">
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#e6f4f1] text-[#1F7A6E]">
                   <Icon name="merchants" />
                 </div>
                 <div>
@@ -3448,7 +3487,7 @@ function Inventory({
                 </label>
                 <button
                   onClick={() => handlePrintLabels(selected)}
-                  className="primary-button flex-1 justify-center"
+                  className="primary-button glass-button-accent flex-1 justify-center"
                 >
                   <Icon name="printer" /> Print {labelQty || 1} label
                   {Number(labelQty) === 1 ? "" : "s"}
@@ -3475,7 +3514,7 @@ function Inventory({
             {data.products.length} variants
           </p>
         </div>
-        <button className="secondary-button">
+        <button className="glass-button">
           <Icon name="box" /> {t("Export inventory")}
         </button>
       </div>
@@ -3523,7 +3562,7 @@ function Inventory({
                     setSelectedId(p.id);
                     setLabelQty("1");
                   }}
-                  className="cursor-pointer transition hover:bg-[#f8fafc]"
+                  className="cursor-pointer transition hover:bg-[#f4f8f7]"
                 >
                   <td>
                     <div className="font-semibold text-[#0f172a]">{p.name}</div>
@@ -3551,7 +3590,7 @@ function Inventory({
                             setEditing(p);
                             setNewPrice(String(p.price));
                           }}
-                          className="rounded-lg border border-[#e2e8f0] px-2 py-1 text-[10px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                          className="rounded-lg border border-[#e2e8f0] px-2 py-1 text-[10px] font-semibold text-[#475569] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
                         >
                           Edit
                         </button>
@@ -3574,7 +3613,7 @@ function Inventory({
                           e.stopPropagation();
                           openRestock(p);
                         }}
-                        className="rounded-lg bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] font-semibold text-[#166534] hover:bg-[#dcfce7]"
+                        className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F7A6E] hover:bg-[#cdeae4]"
                       >
                         + Restock
                       </button>
@@ -3619,9 +3658,18 @@ function Cashier({
   notify: (s: string) => void;
 }) {
   const { t } = useI18n();
+  const activeCartKey = `novapos-retail-active-cart:${registerId}`;
+
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(
-    [],
+    () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(activeCartKey) || "null");
+        return Array.isArray(saved) ? saved : [];
+      } catch {
+        return [];
+      }
+    },
   );
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<"Cash" | "Card" | "Credit" | "Split">(
@@ -3642,15 +3690,28 @@ function Cashier({
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerTrn, setCustomerTrn] = useState("");
 
-  // Parked / Hold Orders scoped per register in localStorage
   const [parkedCarts, setParkedCarts] = useState<ParkedCart[]>(() =>
     loadParkedCarts(registerId),
   );
   const [showParkedModal, setShowParkedModal] = useState(false);
 
   useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(activeCartKey) || "null");
+      setCart(Array.isArray(saved) ? saved : []);
+    } catch {
+      setCart([]);
+    }
     setParkedCarts(loadParkedCarts(registerId));
-  }, [registerId]);
+  }, [activeCartKey, registerId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(activeCartKey, JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeCartKey, cart]);
 
   function updateParkedCarts(
     updater: ParkedCart[] | ((prev: ParkedCart[]) => ParkedCart[]),
@@ -3662,7 +3723,6 @@ function Cashier({
     });
   }
 
-  // Sales Returns & Credit Notes
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [returnSearch, setReturnSearch] = useState("");
   const [selectedReturnSale, setSelectedReturnSale] = useState<Sale | null>(
@@ -3671,8 +3731,6 @@ function Cashier({
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [returnReason, setReturnReason] = useState("");
   const [submittingReturn, setSubmittingReturn] = useState(false);
-
-  // Manager / Owner Payment Correction inside Daily Sales
   const [editingSalePayment, setEditingSalePayment] = useState<Sale | null>(
     null,
   );
@@ -4044,7 +4102,7 @@ function Cashier({
             <button
               type="button"
               onClick={() => setShowParkedModal(true)}
-              className="secondary-button"
+              className="glass-button"
             >
               Held orders ({parkedCarts.length})
             </button>
@@ -4056,7 +4114,7 @@ function Cashier({
                 setReturnQtys({});
                 setShowReturnModal(true);
               }}
-              className="secondary-button"
+              className="glass-button"
             >
               Return / Credit note
             </button>
@@ -4066,14 +4124,14 @@ function Cashier({
                 setZCashier(requestStaff.name);
                 setShowSalesLog(true);
               }}
-              className="secondary-button"
+              className="glass-button"
             >
               <Icon name="printer" /> X/Z Reports & daily sales
             </button>
           </div>
         </div>
         <form onSubmit={scan} className="relative mb-5">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#166534]">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#1F7A6E]">
             <Icon name="scan" />
           </span>
           <input
@@ -4093,9 +4151,9 @@ function Cashier({
                   type="button"
                   key={p.id}
                   onClick={() => add(p)}
-                  className="flex w-full items-center gap-3 border-b border-[#edf0ea] p-3 text-left last:border-0 hover:bg-[#f7f8f5]"
+                  className="flex w-full items-center gap-3 border-b border-[#edf0ea] p-3 text-left last:border-0 hover:bg-[#f4f8f7]"
                 >
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#f1f5f9]">
+                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#e6f4f1] text-[#1F7A6E]">
                     <Icon name="box" size={17} />
                   </div>
                   <div className="flex-1">
@@ -4122,7 +4180,7 @@ function Cashier({
                 onClick={() => add(p)}
                 className="product-tile"
               >
-                <div className="mb-5 grid h-9 w-9 place-items-center rounded-lg bg-[#f1f5f9] text-[#166534]">
+                <div className="mb-5 grid h-9 w-9 place-items-center rounded-lg bg-[#e6f4f1] text-[#1F7A6E]">
                   <Icon name="box" size={17} />
                 </div>
                 <div className="line-clamp-2 min-h-10 text-sm font-semibold">
@@ -4153,7 +4211,7 @@ function Cashier({
               <button
                 type="button"
                 onClick={parkCurrentCart}
-                className="text-xs font-semibold text-[#15803d] hover:underline"
+                className="text-xs font-semibold text-[#1F7A6E] hover:underline"
               >
                 Hold order
               </button>
@@ -4173,7 +4231,7 @@ function Cashier({
           {cart.length === 0 ? (
             <div className="grid h-full min-h-64 place-items-center text-center">
               <div>
-                <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-[#f1f5f9] text-[#738078]">
+                <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
                   <Icon name="scan" size={25} />
                 </div>
                 <p className="font-medium">{t("Ready to scan")}</p>
@@ -4186,7 +4244,7 @@ function Cashier({
             cart.map((x) => (
               <div
                 key={x.product.id}
-                className="flex items-center gap-3 rounded-xl p-3 hover:bg-[#f7f8f5]"
+                className="flex items-center gap-3 rounded-xl p-3 hover:bg-[#f4f8f7]"
               >
                 <div className="flex-1">
                   <div className="text-sm font-semibold">{x.product.name}</div>
@@ -4330,11 +4388,11 @@ function Cashier({
                     placeholder={total.toFixed(2)}
                   />
                 </label>
-                <div className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-right">
-                  <div className="text-[10px] font-bold uppercase text-[#15803d]">
+                <div className="rounded-xl bg-[#e6f4f1] px-3 py-2 text-right">
+                  <div className="text-[10px] font-bold uppercase text-[#1F7A6E]">
                     Change to return
                   </div>
-                  <div className="mt-0.5 font-display text-lg font-bold text-[#166534]">
+                  <div className="mt-0.5 font-display text-lg font-bold text-[#0F292E]">
                     AED {changeDue.toFixed(2)}
                   </div>
                 </div>
@@ -4344,7 +4402,7 @@ function Cashier({
                 <button
                   type="button"
                   onClick={() => setCashReceived(total.toFixed(2))}
-                  className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#22c55e]"
+                  className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F]"
                 >
                   Exact
                 </button>
@@ -4353,7 +4411,7 @@ function Cashier({
                     key={bill}
                     type="button"
                     onClick={() => setCashReceived(String(bill))}
-                    className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#22c55e]"
+                    className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F]"
                   >
                     {bill}
                   </button>
@@ -4397,7 +4455,7 @@ function Cashier({
             <button
               type="button"
               onClick={() => setShowB2B((v) => !v)}
-              className="text-xs font-semibold text-[#15803d] hover:underline"
+              className="text-xs font-semibold text-[#1F7A6E] hover:underline"
             >
               {showB2B ? "− Hide" : "+ Add"} Customer / Credit / B2B TRN
             </button>
@@ -4440,7 +4498,7 @@ function Cashier({
           <button
             disabled={!cart.length || paying}
             onClick={checkout}
-            className="primary-button w-full justify-center"
+            className="primary-button glass-button-accent w-full justify-center"
           >
             {paying ? (
               "Processing…"
@@ -4495,7 +4553,7 @@ function Cashier({
                     <button
                       type="button"
                       onClick={() => resumeParkedCart(held)}
-                      className="primary-button py-1.5! text-xs!"
+                      className="primary-button glass-button-accent py-1.5! text-xs!"
                     >
                       Resume
                     </button>
@@ -4562,7 +4620,7 @@ function Cashier({
                           });
                           setReturnQtys(init);
                         }}
-                        className="flex w-full items-center justify-between p-3 text-left text-xs hover:bg-[#f8fafc]"
+                        className="flex w-full items-center justify-between p-3 text-left text-xs hover:bg-[#f4f8f7]"
                       >
                         <div>
                           <span className="font-bold text-[#0f172a]">
@@ -4588,7 +4646,7 @@ function Cashier({
                   <button
                     type="button"
                     onClick={() => setSelectedReturnSale(null)}
-                    className="font-semibold text-[#15803d]"
+                    className="font-semibold text-[#1F7A6E]"
                   >
                     Change receipt
                   </button>
@@ -4640,13 +4698,13 @@ function Cashier({
                   <button
                     type="button"
                     onClick={() => setShowReturnModal(false)}
-                    className="secondary-button flex-1 justify-center"
+                    className="glass-button flex-1 justify-center"
                   >
                     Cancel
                   </button>
                   <button
                     disabled={submittingReturn}
-                    className="primary-button flex-1 justify-center"
+                    className="primary-button glass-button-accent flex-1 justify-center"
                   >
                     {submittingReturn ? "Issuing…" : "Issue Credit Note"}
                   </button>
@@ -4698,14 +4756,14 @@ function Cashier({
                 <button
                   type="button"
                   onClick={printDayBill}
-                  className="secondary-button"
+                  className="glass-button"
                 >
                   <Icon name="printer" /> X-Report
                 </button>
                 <button
                   type="button"
                   onClick={downloadDayExcel}
-                  className="secondary-button"
+                  className="glass-button"
                 >
                   <Icon name="box" /> Excel
                 </button>
@@ -4727,7 +4785,7 @@ function Cashier({
                     setCountedCash(expected.toFixed(2));
                     setShowZModal(true);
                   }}
-                  className="primary-button"
+                  className="primary-button glass-button-accent"
                 >
                   Shift Z / Day Close
                 </button>
@@ -4740,7 +4798,7 @@ function Cashier({
                   {salesForDate.map((s) => (
                     <div
                       key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-[#f8fafc] md:px-6"
+                      className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-[#f4f8f7] md:px-6"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -4756,7 +4814,7 @@ function Cashier({
                             {s.paymentStatus === "open" ? " (Unpaid)" : ""}
                           </span>
                           <span className="text-[11px] text-[#64748b]">
-                            {s.branchName || "Mewi Trading"} ·{" "}
+                            {s.branchName || branchName} ·{" "}
                             {s.registerId || "Register 01"}
                           </span>
                         </div>
@@ -4777,7 +4835,7 @@ function Cashier({
                           <button
                             type="button"
                             onClick={() => setEditingSalePayment(s)}
-                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
                           >
                             Edit pay
                           </button>
@@ -4788,7 +4846,7 @@ function Cashier({
                             setLastTender(null);
                             setReceipt(s);
                           }}
-                          className="secondary-button py-1.5! text-xs!"
+                          className="glass-button py-1.5! text-xs!"
                         >
                           <Icon name="printer" size={15} /> View
                         </button>
@@ -5066,14 +5124,14 @@ function Cashier({
                   </label>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#f0fdf4] px-3.5 py-2.5 text-xs">
+                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#e6f4f1] px-3.5 py-2.5 text-xs">
                   <span className="text-[#475569]">
                     Expected: <strong>{moneyText(expectedCash)}</strong>
                   </span>
                   <span
                     className={`font-bold ${
                       variance === 0
-                        ? "text-[#15803d]"
+                        ? "text-[#1F7A6E]"
                         : variance > 0
                           ? "text-[#1d4ed8]"
                           : "text-[#dc2626]"
@@ -5091,13 +5149,13 @@ function Cashier({
                   <button
                     type="button"
                     onClick={() => setShowZModal(false)}
-                    className="secondary-button flex-1 justify-center"
+                    className="glass-button flex-1 justify-center"
                   >
                     Cancel
                   </button>
                   <button
                     disabled={closingDay}
-                    className="primary-button flex-1 justify-center"
+                    className="primary-button glass-button-accent flex-1 justify-center"
                   >
                     {closingDay
                       ? "Saving…"
@@ -5117,7 +5175,7 @@ function Cashier({
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <p className="eyebrow">
-                  {activeZReport.branchName || "Mewi Trading"} ·{" "}
+                  {activeZReport.branchName || branchName} ·{" "}
                   {activeZReport.registerId}
                 </p>
                 <h3 className="font-display text-2xl">
@@ -5182,14 +5240,14 @@ function Cashier({
               <button
                 type="button"
                 onClick={() => printBrowserZReport(activeZReport)}
-                className="secondary-button flex-1 justify-center"
+                className="glass-button flex-1 justify-center"
               >
                 <Icon name="printer" /> Print / PDF
               </button>
               <button
                 type="button"
                 onClick={() => setActiveZReport(null)}
-                className="primary-button flex-1 justify-center"
+                className="primary-button glass-button-accent flex-1 justify-center"
               >
                 Done
               </button>
@@ -5221,7 +5279,7 @@ function Cashier({
           }).format(new Date(receipt.at));
 
           return (
-            <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0e1b13]/60 p-4 backdrop-blur-sm">
+            <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0F292E]/60 p-4 backdrop-blur-sm">
               <div className="w-full max-w-[360px] rounded-2xl bg-white p-5 shadow-2xl">
                 <div className="rounded-xl border border-[#e2e8f0] bg-[#fcfcfc] p-4 font-mono text-[12px] leading-relaxed text-[#0f172a]">
                   <div className="text-center">
@@ -5400,7 +5458,7 @@ function Cashier({
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     onClick={printCurrentReceipt}
-                    className="secondary-button flex-1 justify-center"
+                    className="glass-button flex-1 justify-center"
                   >
                     <Icon name="printer" /> Print
                   </button>
@@ -5408,14 +5466,14 @@ function Cashier({
                     permissions.screens.includes("hardware") && (
                       <button
                         onClick={manuallyOpenDrawer}
-                        className="secondary-button flex-1 justify-center"
+                        className="glass-button flex-1 justify-center"
                       >
                         <Icon name="cash" /> Open drawer
                       </button>
                     )}
                   <button
                     onClick={() => setReceipt(null)}
-                    className="primary-button flex-1 justify-center"
+                    className="primary-button glass-button-accent flex-1 justify-center"
                   >
                     Done
                   </button>
@@ -5427,7 +5485,6 @@ function Cashier({
     </div>
   );
 }
-
 function EditSalePaymentModal({
   sale,
   role,
@@ -5510,13 +5567,13 @@ function EditSalePaymentModal({
           <button
             type="button"
             onClick={onClose}
-            className="secondary-button flex-1 justify-center"
+            className="glass-button flex-1 justify-center"
           >
             Cancel
           </button>
           <button
             disabled={saving}
-            className="primary-button flex-1 justify-center"
+            className="primary-button glass-button-accent flex-1 justify-center"
           >
             {saving ? "Saving…" : "Save payment"}
           </button>
@@ -5550,12 +5607,17 @@ function ActivityHistory({
     permissions.viewFinancials ||
     permissions.manageExpenses;
 
+  const operationalHistory = useMemo(
+    () => data.history.filter((h) => h.type !== "Login"),
+    [data.history],
+  );
+
   const types = [
     "All",
-    ...Array.from(new Set(data.history.map((h) => h.type))),
+    ...Array.from(new Set(operationalHistory.map((h) => h.type))),
   ];
 
-  const entries = data.history.filter(
+  const entries = operationalHistory.filter(
     (h) =>
       (typeFilter === "All" || h.type === typeFilter) &&
       `${h.title} ${h.detail} ${h.actor || ""} ${h.type}`
@@ -5570,8 +5632,8 @@ function ActivityHistory({
           <p className="eyebrow">{t("Records")}</p>
           <h2 className="font-display text-3xl">{t("Activity history")}</h2>
           <p className="mt-2 text-sm text-[#687168]">
-            Complete movement trail across sales, Z-Reports, stock deliveries,
-            expenses, and staff logins.
+            Operational movement trail across sales, Z-Reports, stock
+            deliveries, and expenses.
           </p>
         </div>
         <span className="badge">{entries.length} events</span>
@@ -5665,7 +5727,7 @@ function ActivityHistory({
                           <button
                             type="button"
                             onClick={() => setEditingSale(matchedSale)}
-                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#86efac] hover:text-[#15803d]"
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
                           >
                             Edit payment
                           </button>
@@ -5731,6 +5793,7 @@ function Expenses({
     receiptNumber: "",
     notes: "",
   });
+
   const operatingTotal = data.expenses
     .filter((expense) => expense.status === "approved")
     .reduce((sum, expense) => sum + expense.amount, 0);
@@ -5828,7 +5891,10 @@ function Expenses({
             accountant.
           </p>
         </div>
-        <button onClick={() => setShowForm(true)} className="primary-button">
+        <button
+          onClick={() => setShowForm(true)}
+          className="primary-button glass-button-accent"
+        >
           <Icon name="plus" /> {t("Record purchase")}
         </button>
       </div>
@@ -5929,7 +5995,7 @@ function Expenses({
                         {expense.status === "pending" && (
                           <button
                             onClick={() => approveExpense(expense)}
-                            className="rounded-lg bg-[#dcfce7] px-2.5 py-1.5 text-[10px] font-bold text-[#166534]"
+                            className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[10px] font-bold text-[#1F7A6E]"
                           >
                             Approve
                           </button>
@@ -6137,11 +6203,14 @@ function Expenses({
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
-                  className="secondary-button"
+                  className="glass-button"
                 >
                   Cancel
                 </button>
-                <button disabled={saving} className="primary-button">
+                <button
+                  disabled={saving}
+                  className="primary-button glass-button-accent"
+                >
                   {saving ? "Saving…" : "Record purchase"}
                 </button>
               </div>
@@ -6199,8 +6268,10 @@ function Merchants({
   const merchantActivity = useMemo(() => {
     if (!selectedMerchant) return [];
     const nameLower = selectedMerchant.name.toLowerCase();
-    return data.history.filter((h) =>
-      `${h.title} ${h.detail}`.toLowerCase().includes(nameLower),
+    return data.history.filter(
+      (h) =>
+        h.type !== "Login" &&
+        `${h.title} ${h.detail}`.toLowerCase().includes(nameLower),
     );
   }, [data.history, selectedMerchant]);
 
@@ -6244,7 +6315,10 @@ function Merchants({
             details.
           </p>
         </div>
-        <button onClick={() => setShowForm(true)} className="primary-button">
+        <button
+          onClick={() => setShowForm(true)}
+          className="primary-button glass-button-accent"
+        >
           <Icon name="plus" /> {t("Register merchant")}
         </button>
       </div>
@@ -6283,8 +6357,8 @@ function Merchants({
                 <tr
                   key={m.id}
                   onClick={() => setSelectedMerchantId(m.id)}
-                  className={`cursor-pointer transition hover:bg-[#f8fafc] ${
-                    selectedMerchantId === m.id ? "bg-[#f0fdf4]" : ""
+                  className={`cursor-pointer transition hover:bg-[#f4f8f7] ${
+                    selectedMerchantId === m.id ? "bg-[#e6f4f1]" : ""
                   }`}
                 >
                   <td>
@@ -6304,7 +6378,7 @@ function Merchants({
                   </td>
                   <td
                     className={`text-right text-xs font-bold ${
-                      m.balance > 0 ? "text-[#dc2626]" : "text-[#15803d]"
+                      m.balance > 0 ? "text-[#dc2626]" : "text-[#1F7A6E]"
                     }`}
                   >
                     <Money value={m.balance} />
@@ -6367,7 +6441,7 @@ function Merchants({
                   className={`mt-1 text-base font-bold ${
                     selectedMerchant.balance > 0
                       ? "text-[#dc2626]"
-                      : "text-[#15803d]"
+                      : "text-[#1F7A6E]"
                   }`}
                 >
                   <Money value={selectedMerchant.balance} />
@@ -6481,7 +6555,7 @@ function Merchants({
               <button
                 type="button"
                 onClick={() => setSelectedMerchantId(null)}
-                className="secondary-button w-full justify-center"
+                className="glass-button w-full justify-center"
               >
                 Close details
               </button>
@@ -6604,7 +6678,7 @@ function Merchants({
               <label className="field-label md:col-span-2">
                 Notes
                 <textarea
-                  className="min-h-24 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#22c55e]"
+                  className="min-h-24 w-full resize-none rounded-xl border border-[#dce1d9] bg-[#fbfcfa] p-3 text-[13px] font-normal text-[#243229] focus:outline-2 focus:outline-[#2A9D8F]"
                   value={form.notes}
                   onChange={(event) =>
                     setForm({ ...form, notes: event.target.value })
@@ -6617,11 +6691,14 @@ function Merchants({
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="secondary-button"
+                className="glass-button"
               >
                 Cancel
               </button>
-              <button disabled={saving} className="primary-button">
+              <button
+                disabled={saving}
+                className="primary-button glass-button-accent"
+              >
                 {saving ? (
                   "Saving merchant…"
                 ) : (
@@ -6772,12 +6849,12 @@ function HardwareSetup({
         <div
           className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
             connected
-              ? "bg-[#dcfce7] text-[#166534]"
+              ? "bg-[#e6f4f1] text-[#1F7A6E]"
               : "bg-[#f1f5f9] text-[#64748b]"
           }`}
         >
           <span
-            className={`h-2 w-2 rounded-full ${connected ? "bg-[#22c55e]" : "bg-[#94a3b8]"}`}
+            className={`h-2 w-2 rounded-full ${connected ? "bg-[#2A9D8F]" : "bg-[#94a3b8]"}`}
           />
           {connected ? "QZ Tray connected" : "QZ Tray disconnected"}
         </div>
@@ -6787,7 +6864,7 @@ function HardwareSetup({
         <div className="space-y-5">
           <section className="card p-5">
             <div className="mb-4 flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#eff6ff] text-[#2563eb]">
+              <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#e6f4f1] text-[#1F7A6E]">
                 <Icon name="hardware" />
               </div>
               <div>
@@ -6799,22 +6876,22 @@ function HardwareSetup({
             </div>
             <ol className="space-y-3 text-xs leading-relaxed text-[#475569]">
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">1.</span> Install and
+                <span className="font-bold text-[#2A9D8F]">1.</span> Install and
                 start QZ Tray on the POS computer.
               </li>
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">2.</span> Install the
+                <span className="font-bold text-[#2A9D8F]">2.</span> Install the
                 Zebra ZD220 and receipt-printer Windows drivers.
               </li>
               <li className="flex gap-2">
-                <span className="font-bold text-[#16a34a]">3.</span> Connect the
+                <span className="font-bold text-[#2A9D8F]">3.</span> Connect the
                 cash drawer to the receipt printer’s DK/DRAWER port.
               </li>
             </ol>
             <button
               onClick={connect}
               disabled={working === "connect"}
-              className="primary-button mt-5 w-full justify-center"
+              className="primary-button glass-button-accent mt-5 w-full justify-center"
             >
               <Icon name="hardware" />
               {working === "connect"
@@ -6841,7 +6918,7 @@ function HardwareSetup({
               Your USB scanner works as a keyboard. No QZ configuration is
               required. Configure its suffix to send Enter after each barcode.
             </p>
-            <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f0fdf4] p-3 text-xs font-semibold text-[#166534]">
+            <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#e6f4f1] p-3 text-xs font-semibold text-[#1F7A6E]">
               <Icon name="check" size={16} /> USB HID mode supported
             </div>
           </section>
@@ -7046,7 +7123,7 @@ function HardwareSetup({
                 <button
                   onClick={testReceipt}
                   disabled={!settings.receiptPrinter || working === "receipt"}
-                  className="secondary-button"
+                  className="glass-button"
                 >
                   <Icon name="printer" />{" "}
                   {working === "receipt" ? "Printing…" : "Test receipt"}
@@ -7054,7 +7131,7 @@ function HardwareSetup({
                 <button
                   onClick={testDrawer}
                   disabled={!settings.receiptPrinter || working === "drawer"}
-                  className="secondary-button"
+                  className="glass-button"
                 >
                   <Icon name="cash" />{" "}
                   {working === "drawer" ? "Opening…" : "Open drawer"}
@@ -7128,7 +7205,7 @@ function HardwareSetup({
               <button
                 onClick={testLabel}
                 disabled={!settings.labelPrinter || working === "label"}
-                className="secondary-button mt-4"
+                className="glass-button mt-4"
               >
                 <Icon name="printer" />{" "}
                 {working === "label" ? "Printing…" : "Test Zebra label"}
@@ -7140,7 +7217,10 @@ function HardwareSetup({
               Manual drawer opening is available to{" "}
               {role === "owner" ? "owners" : "managers"} from this screen.
             </p>
-            <button onClick={save} className="primary-button flex-none">
+            <button
+              onClick={save}
+              className="primary-button glass-button-accent flex-none"
+            >
               <Icon name="check" /> Save hardware
             </button>
           </div>
@@ -7152,14 +7232,10 @@ function HardwareSetup({
 
 function SessionControl({
   data,
-  staff,
-  role,
   onSwitch,
   onSignOut,
 }: {
   data: State;
-  staff: Pick<StaffMember, "name" | "username" | "role">;
-  role: Role;
   onSwitch: () => void;
   onSignOut: () => void;
 }) {
@@ -7167,166 +7243,87 @@ function SessionControl({
   const loginHistory = data.history
     .filter((entry) => entry.type === "Login")
     .slice(0, 20);
-  const permissions = {
-    owner: [
-      "View financial reports and profit",
-      "Manage staff accounts",
-      "Approve and delete expenses",
-      "Change prices and manage merchants",
-      "Receive stock and run checkout",
-    ],
-    manager: [
-      "Full access to financial reports and profit",
-      "Manage staff accounts and merchants",
-      "Approve and delete expenses",
-      "Change prices, receive stock, and manage categories",
-      "Run checkout and apply manager discounts",
-    ],
-    cashier: [
-      "Scan items and run checkout",
-      "Take cash or card payments",
-      "Print customer receipts",
-      "Apply discounts up to 10%",
-    ],
-  }[role];
 
   return (
     <div className="mx-auto max-w-[1200px]">
-      <div className="mb-7">
-        <p className="eyebrow">{t("Session control")}</p>
-        <h2 className="font-display text-3xl">{t("Current session")}</h2>
-        <p className="mt-2 text-sm text-[#687168]">
-          Review who is signed in, their permissions, and recent account access.
-        </p>
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">{t("Session control")}</p>
+          <h2 className="font-display text-3xl">{t("Login history")}</h2>
+          <p className="mt-2 text-sm text-[#687168]">
+            Switch staff account, sign out, or review recent sign-in sessions.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onSwitch}
+            className="primary-button glass-button-accent"
+          >
+            <Icon name="user" /> {t("Switch account")}
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="glass-button text-[#dc2626]!"
+          >
+            <Icon name="logout" /> {t("Sign out")}
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[.85fr_1.15fr]">
-        <div className="space-y-5">
-          <section className="card overflow-hidden">
-            <div className="bg-[#1e293b] p-6 text-white">
-              <div className="mb-6 flex items-start justify-between">
-                <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[#22c55e] text-lg font-bold text-[#052e16]">
-                  {staff.name
+      <section className="card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
+          <div>
+            <h3 className="section-title">{t("Login history")}</h3>
+            <p className="mt-1 text-xs text-[#7c847e]">
+              Successful staff sessions recorded by the system.
+            </p>
+          </div>
+          <span className="badge">{loginHistory.length} sessions</span>
+        </div>
+        {loginHistory.length ? (
+          <div className="divide-y divide-[#f1f5f9]">
+            {loginHistory.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center gap-3 p-4 md:px-6"
+              >
+                <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f1f5f9] text-xs font-bold text-[#475569]">
+                  {(entry.actor || "Staff")
                     .split(" ")
                     .map((part) => part[0])
                     .slice(0, 2)
                     .join("")}
                 </div>
-                <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-semibold">
-                  <span className="h-2 w-2 rounded-full bg-[#22c55e]" /> Active
-                  now
-                </span>
-              </div>
-              <h3 className="font-display text-2xl">{staff.name}</h3>
-              <p className="mt-1 text-sm text-white/55">@{staff.username}</p>
-              <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4">
-                <span className="text-xs text-white/50">Access level</span>
-                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold capitalize">
-                  {role}
-                </span>
-              </div>
-            </div>
-            <div className="space-y-2 p-5">
-              <button
-                onClick={onSwitch}
-                className="primary-button w-full justify-center"
-              >
-                <Icon name="user" /> {t("Switch staff account")}
-              </button>
-              <button
-                onClick={onSignOut}
-                className="secondary-button w-full justify-center"
-              >
-                <Icon name="logout" /> {t("Sign out")}
-              </button>
-              <p className="pt-1 text-center text-[11px] leading-relaxed text-[#64748b]">
-                A successful account switch creates a new login event in
-                activity history.
-              </p>
-            </div>
-          </section>
-
-          <section className="card p-5">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
-                <Icon name="check" />
-              </div>
-              <div>
-                <h3 className="section-title">{t("Access permissions")}</h3>
-                <p className="mt-0.5 text-xs text-[#7c847e] capitalize">
-                  {role} capabilities
-                </p>
-              </div>
-            </div>
-            <div className="space-y-3">
-              {permissions.map((permission) => (
-                <div
-                  key={permission}
-                  className="flex items-start gap-2.5 text-xs text-[#475569]"
-                >
-                  <span className="mt-0.5 text-[#16a34a]">
-                    <Icon name="check" size={14} />
-                  </span>
-                  {permission}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold">
+                    {entry.title}
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#94a3b8]">
+                    {entry.detail}
+                  </div>
                 </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        <section className="card h-fit overflow-hidden">
-          <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5 md:px-6">
-            <div>
-              <h3 className="section-title">{t("Login history")}</h3>
-              <p className="mt-1 text-xs text-[#7c847e]">
-                Successful staff sessions recorded by the system.
-              </p>
-            </div>
-            <span className="badge">{loginHistory.length} sessions</span>
+                <div className="text-right text-[11px] text-[#64748b]">
+                  {dateTime(entry.at)}
+                </div>
+              </div>
+            ))}
           </div>
-          {loginHistory.length ? (
-            <div className="divide-y divide-[#f1f5f9]">
-              {loginHistory.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center gap-3 p-4 md:px-6"
-                >
-                  <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f1f5f9] text-xs font-bold text-[#475569]">
-                    {(entry.actor || "Staff")
-                      .split(" ")
-                      .map((part) => part[0])
-                      .slice(0, 2)
-                      .join("")}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">
-                      {entry.title}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#94a3b8]">
-                      {entry.detail}
-                    </div>
-                  </div>
-                  <div className="text-right text-[11px] text-[#64748b]">
-                    {dateTime(entry.at)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid min-h-72 place-items-center p-8 text-center">
-              <div>
-                <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
-                  <Icon name="sessions" />
-                </div>
-                <p className="text-sm font-semibold">No login history yet</p>
-                <p className="mt-1 text-xs text-[#94a3b8]">
-                  New staff sign-ins will appear here.
-                </p>
+        ) : (
+          <div className="grid min-h-72 place-items-center p-8 text-center">
+            <div>
+              <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f1f5f9] text-[#94a3b8]">
+                <Icon name="sessions" />
               </div>
+              <p className="text-sm font-semibold">No login history yet</p>
+              <p className="mt-1 text-xs text-[#94a3b8]">
+                New staff sign-ins will appear here.
+              </p>
             </div>
-          )}
-        </section>
-      </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
@@ -7377,7 +7374,7 @@ function PermissionChecklist({
                 key={item.id}
                 className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   checked
-                    ? "border-[#86efac] bg-[#f0fdf4] text-[#166534]"
+                    ? "border-[#2A9D8F] bg-[#e6f4f1] text-[#1F7A6E]"
                     : "border-[#e2e8f0] bg-[#f8fafc] text-[#475569]"
                 }`}
               >
@@ -7518,7 +7515,7 @@ function StaffAccounts({
             each person can access.
           </p>
         </div>
-        <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-2.5 text-xs font-semibold text-[#166534]">
+        <div className="rounded-xl border border-[#2A9D8F]/30 bg-[#e6f4f1] px-4 py-2.5 text-xs font-semibold text-[#1F7A6E]">
           {data.staff.filter((member) => member.status === "active").length}{" "}
           active accounts
         </div>
@@ -7584,10 +7581,10 @@ function StaffAccounts({
                       </td>
                       <td>
                         <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${member.status === "active" ? "text-[#15803d]" : "text-[#a16207]"}`}
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${member.status === "active" ? "text-[#1F7A6E]" : "text-[#a16207]"}`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#22c55e]" : "bg-[#eab308]"}`}
+                            className={`h-1.5 w-1.5 rounded-full ${member.status === "active" ? "bg-[#2A9D8F]" : "bg-[#eab308]"}`}
                           />
                           {member.status === "active"
                             ? "Active"
@@ -7602,7 +7599,7 @@ function StaffAccounts({
                               setEditingMember(member);
                               setEditPerms(memberPerms);
                             }}
-                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#86efac] hover:text-[#15803d]"
+                            className="rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
                           >
                             Edit access
                           </button>
@@ -7618,7 +7615,7 @@ function StaffAccounts({
 
         <form onSubmit={createAccount} className="card h-fit p-5 md:p-6">
           <div className="mb-5 flex items-center gap-3">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#dcfce7] text-[#166534]">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#e6f4f1] text-[#1F7A6E]">
               <Icon name="staff" />
             </div>
             <div>
@@ -7675,7 +7672,7 @@ function StaffAccounts({
           </div>
           <button
             disabled={saving}
-            className="primary-button mt-5 w-full justify-center"
+            className="primary-button glass-button-accent mt-5 w-full justify-center"
           >
             {saving ? (
               "Creating account…"
@@ -7718,13 +7715,13 @@ function StaffAccounts({
               <button
                 type="button"
                 onClick={() => setEditingMember(null)}
-                className="secondary-button flex-1 justify-center"
+                className="glass-button flex-1 justify-center"
               >
                 Cancel
               </button>
               <button
                 disabled={updatingAccess}
-                className="primary-button flex-1 justify-center"
+                className="primary-button glass-button-accent flex-1 justify-center"
               >
                 {updatingAccess ? "Saving…" : "Save access"}
               </button>
@@ -7736,7 +7733,7 @@ function StaffAccounts({
       {credentials && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-            <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#dcfce7] text-[#166534]">
+            <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
               <Icon name="check" size={24} />
             </div>
             <h3 className="text-center font-display text-2xl">Account ready</h3>
@@ -7751,18 +7748,18 @@ function StaffAccounts({
                 </p>
                 <p className="mt-1 font-semibold">{credentials.username}</p>
               </div>
-              <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] p-4">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#16a34a]">
+              <div className="rounded-xl border border-[#2A9D8F]/30 bg-[#e6f4f1] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#2A9D8F]">
                   Temporary password
                 </p>
-                <p className="mt-1 font-mono text-lg font-bold tracking-wider text-[#166534]">
+                <p className="mt-1 font-mono text-lg font-bold tracking-wider text-[#1F7A6E]">
                   {credentials.temporaryPin}
                 </p>
               </div>
             </div>
             <button
               onClick={() => setCredentials(null)}
-              className="primary-button w-full justify-center"
+              className="primary-button glass-button-accent w-full justify-center"
             >
               I saved the details
             </button>
