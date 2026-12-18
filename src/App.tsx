@@ -3573,14 +3573,12 @@ function Inventory({
                 <Icon name="plus" /> Restock item
               </button>
             )}
-            {(canEditPrice || canRestock) && (
-              <button
-                onClick={() => openEditProduct(selected)}
-                className="glass-button"
-              >
-                Edit product
-              </button>
-            )}
+            <button
+              onClick={() => openEditProduct(selected)}
+              className="glass-button"
+            >
+              Edit product
+            </button>
             {canEditPrice && (
               <button
                 onClick={() => {
@@ -3827,9 +3825,7 @@ function Inventory({
                 <th>In stock</th>
                 <th>Retail</th>
                 <th>Status</th>
-                {(canRestock || canEditPrice) && (
-                  <th className="text-right">Actions</th>
-                )}
+                <th className="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -3884,34 +3880,32 @@ function Inventory({
                       <span className="badge success">Healthy</span>
                     )}
                   </td>
-                  {(canRestock || canEditPrice) && (
-                    <td className="text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                  <td className="text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditProduct(p);
+                        }}
+                        className="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
+                      >
+                        Edit
+                      </button>
+                      {canRestock && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            openEditProduct(p);
+                            openRestock(p);
                           }}
-                          className="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
+                          className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F7A6E] hover:bg-[#cdeae4]"
                         >
-                          Edit
+                          + Restock
                         </button>
-                        {canRestock && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openRestock(p);
-                            }}
-                            className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F7A6E] hover:bg-[#cdeae4]"
-                          >
-                            + Restock
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  )}
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

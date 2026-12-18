@@ -1032,14 +1032,6 @@ export async function supabaseRequest(
     !path.endsWith("/price") &&
     method === "PUT"
   ) {
-    if (
-      role !== "owner" &&
-      !perms.editPrices &&
-      !perms.screens.includes("receiving")
-    ) {
-      throw new Error("Permission required to edit products");
-    }
-
     const id = path.split("/")[2];
     const { data: existing } = await supabase
       .from("products")
