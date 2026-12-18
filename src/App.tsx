@@ -630,7 +630,9 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [toast, setToast] = useState("");
   const [showLogin, setShowLogin] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
+  );
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [registerId, setRegisterId] = useState<string>(() => loadRegisterId());
@@ -893,13 +895,13 @@ export default function App() {
         )}
 
         <main
-          className={`min-h-screen transition-all ${sidebarOpen ? "lg:pl-[246px]" : "lg:pl-0"}`}
+          className={`min-h-screen transition-all ${sidebarOpen ? "lg:pl-[246px]" : "pl-0"}`}
         >
           <header className="sticky top-0 z-20 flex h-[74px] items-center border-b border-[#d9e5e3] bg-[#f4f8f7]/95 px-5 backdrop-blur md:px-8">
             <button
               type="button"
               onClick={() => setSidebarOpen((prev) => !prev)}
-              className="glass-button mr-3 px-3! text-xs! font-bold! text-[#0F292E]"
+              className="glass-button mr-3 inline-flex px-3! text-xs! font-bold! text-[#0F292E]"
               title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
             >
               {sidebarOpen ? "☰ Hide" : "☰ Menu"}
@@ -1214,7 +1216,7 @@ export default function App() {
 }
 
 // ============================================================================
-// BRAND-STYLED SPLIT LOGIN PAGE (MATCHES RESTAURANT POS + NOVA POS TEAL THEME)
+// BRAND-STYLED SPLIT LOGIN PAGE (NOVA POS TEAL THEME)
 // ============================================================================
 function LoginPage({
   language,
@@ -2978,6 +2980,7 @@ function Inventory({
   const canRestock = permissions.screens.includes("receiving");
   const canEditPrice = permissions.editPrices;
   const canViewFinancials = permissions.viewFinancials;
+  const categoryList = useMemo(() => loadCategories(), []);
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
@@ -2991,6 +2994,22 @@ function Inventory({
     quantity: "1",
     cost: "",
     price: "",
+  });
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    category: "",
+    barcode: "",
+    unit: "pcs",
+    supplierItemcode: "",
+    type: "variant" as "variant" | "quantity",
+    size: "",
+    color: "",
+    quantity: "0",
+    lowAt: "3",
+    cost: "",
+    price: "",
+    merchantId: "",
   });
   const [saving, setSaving] = useState(false);
 
@@ -3006,6 +3025,57 @@ function Inventory({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+
+  function openEditProduct(product: Product) {
+    setEditingProduct(product);
+    setEditForm({
+      name: product.name,
+      category: product.category,
+      barcode: product.barcode,
+      unit: product.unit || "pcs",
+      supplierItemcode: product.supplierItemcode || "",
+      type: product.type || "variant",
+      size: product.size || "",
+      color: product.color || "",
+      quantity: String(product.quantity),
+      lowAt: String(product.lowAt),
+      cost: product.cost != null ? String(product.cost) : "",
+      price: String(product.price),
+      merchantId: product.merchantId || "",
+    });
+  }
+
+  async function submitEditProduct(event: FormEvent) {
+    event.preventDefault();
+    if (!editingProduct) return;
+    if (
+      !editForm.name.trim() ||
+      !editForm.barcode.trim() ||
+      !Number(editForm.price)
+    ) {
+      return notify("Name, barcode, and a valid selling price are required");
+    }
+    setSaving(true);
+    try {
+      const result = await request(`/products/${editingProduct.id}`, role, {
+        method: "PUT",
+        body: JSON.stringify({
+          ...editForm,
+          quantity: Math.max(0, Number(editForm.quantity) || 0),
+          lowAt: Math.max(0, Number(editForm.lowAt) || 0),
+          cost: editForm.cost !== "" ? Number(editForm.cost) : undefined,
+          price: Number(editForm.price),
+        }),
+      });
+      onData(result.state);
+      setEditingProduct(null);
+      notify(`${editForm.name.trim()} updated`);
+    } catch (error) {
+      notify((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function openRestock(product: Product) {
     setRestocking(product);
@@ -3139,6 +3209,203 @@ function Inventory({
             className="primary-button glass-button-accent flex-1 justify-center"
           >
             {saving ? "Saving…" : "Update price"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  const editProductModal = editingProduct && (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={submitEditProduct}
+        className="my-6 w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <div className="mb-5 flex items-start justify-between">
+          <div>
+            <p className="eyebrow">Edit inventory item</p>
+            <h3 className="font-display text-2xl">{editingProduct.name}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingProduct(null)}
+            className="icon-button text-lg"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <label className="field-label sm:col-span-2">
+            Product name
+            <input
+              autoFocus
+              required
+              value={editForm.name}
+              onChange={(e) =>
+                setEditForm({ ...editForm, name: e.target.value })
+              }
+            />
+          </label>
+
+          <label className="field-label">
+            Category
+            <input
+              list="edit-product-categories"
+              required
+              value={editForm.category}
+              onChange={(e) =>
+                setEditForm({ ...editForm, category: e.target.value })
+              }
+            />
+            <datalist id="edit-product-categories">
+              {categoryList.map((c) => (
+                <option key={c.id} value={c.name} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="field-label">
+            Barcode
+            <input
+              required
+              value={editForm.barcode}
+              onChange={(e) =>
+                setEditForm({ ...editForm, barcode: e.target.value })
+              }
+            />
+          </label>
+
+          <label className="field-label">
+            Unit
+            <input
+              value={editForm.unit}
+              onChange={(e) =>
+                setEditForm({ ...editForm, unit: e.target.value })
+              }
+              placeholder="pcs, 500ml, 1kg…"
+            />
+          </label>
+
+          <label className="field-label">
+            Supplier itemcode
+            <input
+              value={editForm.supplierItemcode}
+              onChange={(e) =>
+                setEditForm({ ...editForm, supplierItemcode: e.target.value })
+              }
+            />
+          </label>
+
+          <label className="field-label">
+            Size
+            <input
+              value={editForm.size}
+              onChange={(e) =>
+                setEditForm({ ...editForm, size: e.target.value })
+              }
+              placeholder="Optional"
+            />
+          </label>
+
+          <label className="field-label">
+            Color
+            <input
+              value={editForm.color}
+              onChange={(e) =>
+                setEditForm({ ...editForm, color: e.target.value })
+              }
+              placeholder="Optional"
+            />
+          </label>
+
+          <label className="field-label">
+            In stock quantity
+            <input
+              type="number"
+              min="0"
+              required
+              value={editForm.quantity}
+              onChange={(e) =>
+                setEditForm({ ...editForm, quantity: e.target.value })
+              }
+            />
+          </label>
+
+          <label className="field-label">
+            Low stock alert at
+            <input
+              type="number"
+              min="0"
+              required
+              value={editForm.lowAt}
+              onChange={(e) =>
+                setEditForm({ ...editForm, lowAt: e.target.value })
+              }
+            />
+          </label>
+
+          {canViewFinancials && (
+            <label className="field-label">
+              Buying cost (AED)
+              <input
+                type="number"
+                min="0"
+                step=".01"
+                value={editForm.cost}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, cost: e.target.value })
+                }
+              />
+            </label>
+          )}
+
+          <label className="field-label">
+            Selling price (AED)
+            <input
+              type="number"
+              min=".01"
+              step=".01"
+              required
+              value={editForm.price}
+              onChange={(e) =>
+                setEditForm({ ...editForm, price: e.target.value })
+              }
+            />
+          </label>
+
+          <label className="field-label sm:col-span-2">
+            Supplier / Merchant
+            <select
+              value={editForm.merchantId}
+              onChange={(e) =>
+                setEditForm({ ...editForm, merchantId: e.target.value })
+              }
+            >
+              <option value="">None</option>
+              {data.merchants.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-6 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditingProduct(null)}
+            className="glass-button flex-1 justify-center"
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            className="primary-button glass-button-accent flex-1 justify-center"
+          >
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       </form>
@@ -3304,6 +3571,14 @@ function Inventory({
                 className="primary-button glass-button-accent"
               >
                 <Icon name="plus" /> Restock item
+              </button>
+            )}
+            {(canEditPrice || canRestock) && (
+              <button
+                onClick={() => openEditProduct(selected)}
+                className="glass-button"
+              >
+                Edit product
               </button>
             )}
             {canEditPrice && (
@@ -3498,6 +3773,7 @@ function Inventory({
         </div>
 
         {editPriceModal}
+        {editProductModal}
         {restockModal}
       </div>
     );
@@ -3551,7 +3827,9 @@ function Inventory({
                 <th>In stock</th>
                 <th>Retail</th>
                 <th>Status</th>
-                {canRestock && <th />}
+                {(canRestock || canEditPrice) && (
+                  <th className="text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -3592,7 +3870,7 @@ function Inventory({
                           }}
                           className="rounded-lg border border-[#e2e8f0] px-2 py-1 text-[10px] font-semibold text-[#475569] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
                         >
-                          Edit
+                          Price
                         </button>
                       )}
                     </div>
@@ -3606,17 +3884,32 @@ function Inventory({
                       <span className="badge success">Healthy</span>
                     )}
                   </td>
-                  {canRestock && (
+                  {(canRestock || canEditPrice) && (
                     <td className="text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openRestock(p);
-                        }}
-                        className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F7A6E] hover:bg-[#cdeae4]"
-                      >
-                        + Restock
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditProduct(p);
+                          }}
+                          className="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:border-[#2A9D8F] hover:text-[#1F7A6E]"
+                        >
+                          Edit
+                        </button>
+                        {canRestock && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openRestock(p);
+                            }}
+                            className="rounded-lg bg-[#e6f4f1] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F7A6E] hover:bg-[#cdeae4]"
+                          >
+                            + Restock
+                          </button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -3631,11 +3924,11 @@ function Inventory({
         </div>
       </div>
       {editPriceModal}
+      {editProductModal}
       {restockModal}
     </div>
   );
 }
-
 function Cashier({
   data,
   role,
@@ -3658,18 +3951,9 @@ function Cashier({
   notify: (s: string) => void;
 }) {
   const { t } = useI18n();
-  const activeCartKey = `novapos-retail-active-cart:${registerId}`;
-
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(
-    () => {
-      try {
-        const saved = JSON.parse(localStorage.getItem(activeCartKey) || "null");
-        return Array.isArray(saved) ? saved : [];
-      } catch {
-        return [];
-      }
-    },
+    [],
   );
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<"Cash" | "Card" | "Credit" | "Split">(
@@ -3696,22 +3980,8 @@ function Cashier({
   const [showParkedModal, setShowParkedModal] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(activeCartKey) || "null");
-      setCart(Array.isArray(saved) ? saved : []);
-    } catch {
-      setCart([]);
-    }
     setParkedCarts(loadParkedCarts(registerId));
-  }, [activeCartKey, registerId]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(activeCartKey, JSON.stringify(cart));
-    } catch {
-      // ignore storage errors
-    }
-  }, [activeCartKey, cart]);
+  }, [registerId]);
 
   function updateParkedCarts(
     updater: ParkedCart[] | ((prev: ParkedCart[]) => ParkedCart[]),
@@ -4052,7 +4322,7 @@ function Cashier({
   }
 
   return (
-    <div className="mx-auto grid max-w-[1400px] gap-5 xl:grid-cols-[1fr_430px]">
+    <div className="mx-auto grid max-w-[1400px] items-start gap-4 md:grid-cols-[minmax(0,1fr)_330px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[1fr_430px]">
       <section>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -4170,7 +4440,7 @@ function Cashier({
             </div>
           )}
         </form>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
           {data.products
             .filter((p) => p.quantity > 0)
             .slice(0, 8)
@@ -4197,7 +4467,7 @@ function Cashier({
         </div>
       </section>
 
-      <aside className="card flex min-h-[680px] flex-col overflow-hidden">
+      <aside className="card flex min-h-[540px] flex-col overflow-hidden md:sticky md:top-[90px] xl:min-h-[680px]">
         <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5">
           <div>
             <h3 className="section-title">{t("Current order")}</h3>
@@ -5485,6 +5755,7 @@ function Cashier({
     </div>
   );
 }
+
 function EditSalePaymentModal({
   sale,
   role,

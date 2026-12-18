@@ -1026,6 +1026,77 @@ export async function supabaseRequest(
     };
   }
 
+  // Full product edit (Inventory -> Edit)
+  if (
+    path.startsWith("/products/") &&
+    !path.endsWith("/price") &&
+    method === "PUT"
+  ) {
+    if (
+      role !== "owner" &&
+      !perms.editPrices &&
+      !perms.screens.includes("receiving")
+    ) {
+      throw new Error("Permission required to edit products");
+    }
+
+    const id = path.split("/")[2];
+    const { data: existing } = await supabase
+      .from("products")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (!existing) throw new Error("Product not found");
+
+    const nextName = String(body.name ?? existing.name).trim();
+    const nextBarcode = String(body.barcode ?? existing.barcode).trim();
+    const nextPrice = Number(body.price ?? existing.price);
+    if (
+      !nextName ||
+      !nextBarcode ||
+      !Number.isFinite(nextPrice) ||
+      nextPrice <= 0
+    ) {
+      throw new Error("Enter a valid product name, barcode, and selling price");
+    }
+
+    const updateRow: Record<string, any> = {
+      name: nextName,
+      category: String(body.category ?? existing.category).trim(),
+      barcode: nextBarcode,
+      unit: String(body.unit ?? existing.unit ?? "pcs").trim() || "pcs",
+      supplier_itemcode: String(body.supplierItemcode ?? "").trim() || null,
+      type: body.type === "quantity" ? "quantity" : "variant",
+      size: String(body.size ?? "").trim() || null,
+      color: String(body.color ?? "").trim() || null,
+      quantity: Math.max(0, Number(body.quantity ?? existing.quantity) || 0),
+      low_at: Math.max(0, Number(body.lowAt ?? existing.low_at) || 0),
+      price: nextPrice,
+      merchant_id: body.merchantId || null,
+    };
+
+    if (body.cost !== undefined && body.cost !== "" && perms.viewFinancials) {
+      updateRow.cost = Math.max(0, Number(body.cost) || 0);
+    }
+
+    const { error } = await supabase
+      .from("products")
+      .update(updateRow)
+      .eq("id", id);
+    if (error) throw new Error(error.message);
+
+    await supabase.from("history").insert({
+      id: `h${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      at: new Date().toISOString(),
+      type: "Adjustment",
+      title: `${nextName} updated`,
+      detail: `Stock ${existing.quantity} → ${updateRow.quantity} · Price د.إ ${Number(existing.price).toFixed(2)} → د.إ ${nextPrice.toFixed(2)}`,
+      actor: actorName,
+    });
+
+    return { state: await loadState(role, perms) };
+  }
+
   if (path === "/z-reports" && method === "POST") {
     if (
       !perms.screens.includes("cashier") &&
