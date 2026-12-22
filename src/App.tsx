@@ -189,6 +189,59 @@ const REGISTER_OPTIONS = [
 
 const categoriesStorageKey = "mewitrading-categories";
 const PARKED_CARTS_PREFIX = "mewitrading-parked-carts";
+const ACTIVE_CART_PREFIX = "mewitrading-active-cart";
+
+type ActiveCartDraft = {
+  items: { product: Product; quantity: number }[];
+  discount: number;
+  method: "Cash" | "Card" | "Credit" | "Split";
+  emirate: string;
+  cashReceived: string;
+  splitCash: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  customerTrn: string;
+};
+
+function loadActiveCart(registerId: string): ActiveCartDraft {
+  const empty: ActiveCartDraft = {
+    items: [],
+    discount: 0,
+    method: "Card",
+    emirate: "Dubai",
+    cashReceived: "",
+    splitCash: "",
+    customerName: "",
+    customerPhone: "",
+    customerAddress: "",
+    customerTrn: "",
+  };
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(`${ACTIVE_CART_PREFIX}:${registerId}`) || "null",
+    );
+    if (!saved || typeof saved !== "object") return empty;
+    return {
+      ...empty,
+      ...saved,
+      items: Array.isArray(saved.items) ? saved.items : [],
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function saveActiveCart(registerId: string, draft: ActiveCartDraft) {
+  try {
+    localStorage.setItem(
+      `${ACTIVE_CART_PREFIX}:${registerId}`,
+      JSON.stringify(draft),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 const REGISTER_STORAGE_KEY = "mewitrading-register-id";
 const BRANCH_STORAGE_KEY = "mewitrading-branch-name";
 
@@ -3946,27 +3999,55 @@ function Cashier({
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const scanInputRef = useRef<HTMLInputElement | null>(null);
+  const scanBufferRef = useRef("");
+  const scanTimerRef = useRef<number | null>(null);
+
+  function focusScanner() {
+    setTimeout(() => {
+      scanInputRef.current?.focus();
+    }, 0);
+  }
+
+  const initialDraft = useMemo(() => loadActiveCart(registerId), [registerId]);
+
   const [cart, setCart] = useState<{ product: Product; quantity: number }[]>(
-    [],
+    () => initialDraft.items,
   );
-  const [discount, setDiscount] = useState(0);
+  const [discount, setDiscount] = useState(() => initialDraft.discount);
   const [method, setMethod] = useState<"Cash" | "Card" | "Credit" | "Split">(
-    "Card",
+    () => initialDraft.method,
   );
-  const [cashReceived, setCashReceived] = useState("");
+  const [cashReceived, setCashReceived] = useState(
+    () => initialDraft.cashReceived,
+  );
   const [lastTender, setLastTender] = useState<{
     tendered: number;
     change: number;
   } | null>(null);
-  const [splitCash, setSplitCash] = useState("");
-  const [emirate, setEmirate] = useState("Dubai");
+  const [splitCash, setSplitCash] = useState(() => initialDraft.splitCash);
+  const [emirate, setEmirate] = useState(() => initialDraft.emirate);
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
-  const [showB2B, setShowB2B] = useState(false);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerAddress, setCustomerAddress] = useState("");
-  const [customerTrn, setCustomerTrn] = useState("");
+  const [showB2B, setShowB2B] = useState(() =>
+    Boolean(
+      initialDraft.customerName ||
+      initialDraft.customerTrn ||
+      initialDraft.method === "Credit",
+    ),
+  );
+  const [customerName, setCustomerName] = useState(
+    () => initialDraft.customerName,
+  );
+  const [customerPhone, setCustomerPhone] = useState(
+    () => initialDraft.customerPhone,
+  );
+  const [customerAddress, setCustomerAddress] = useState(
+    () => initialDraft.customerAddress,
+  );
+  const [customerTrn, setCustomerTrn] = useState(
+    () => initialDraft.customerTrn,
+  );
 
   const [parkedCarts, setParkedCarts] = useState<ParkedCart[]>(() =>
     loadParkedCarts(registerId),
@@ -3976,6 +4057,82 @@ function Cashier({
   useEffect(() => {
     setParkedCarts(loadParkedCarts(registerId));
   }, [registerId]);
+
+  // Reload the active cart if the cashier switches registerId
+  const prevRegisterRef = useRef(registerId);
+  useEffect(() => {
+    if (prevRegisterRef.current === registerId) return;
+    prevRegisterRef.current = registerId;
+    const next = loadActiveCart(registerId);
+    setCart(next.items);
+    setDiscount(next.discount);
+    setMethod(next.method);
+    setEmirate(next.emirate);
+    setCashReceived(next.cashReceived);
+    setSplitCash(next.splitCash);
+    setCustomerName(next.customerName);
+    setCustomerPhone(next.customerPhone);
+    setCustomerAddress(next.customerAddress);
+    setCustomerTrn(next.customerTrn);
+  }, [registerId]);
+
+  // Persist the active cart across tab switches
+  useEffect(() => {
+    saveActiveCart(registerId, {
+      items: cart,
+      discount,
+      method,
+      emirate,
+      cashReceived,
+      splitCash,
+      customerName,
+      customerPhone,
+      customerAddress,
+      customerTrn,
+    });
+  }, [
+    registerId,
+    cart,
+    discount,
+    method,
+    emirate,
+    cashReceived,
+    splitCash,
+    customerName,
+    customerPhone,
+    customerAddress,
+    customerTrn,
+  ]);
+
+  // Sync cart items if prices, names, or stock changed in Inventory
+  useEffect(() => {
+    if (!data.products.length) return;
+    setCart((prev) => {
+      if (!prev.length) return prev;
+      let changed = false;
+      const synced = prev
+        .map((item) => {
+          const latest = data.products.find((p) => p.id === item.product.id);
+          if (!latest || latest.quantity <= 0) {
+            changed = true;
+            return null;
+          }
+          const nextQty = Math.min(item.quantity, latest.quantity);
+          if (
+            latest.price !== item.product.price ||
+            latest.name !== item.product.name ||
+            latest.quantity !== item.product.quantity ||
+            nextQty !== item.quantity
+          ) {
+            changed = true;
+            return { product: latest, quantity: nextQty };
+          }
+          return item;
+        })
+        .filter((x): x is { product: Product; quantity: number } => x !== null);
+      return changed ? synced : prev;
+    });
+  }, [data.products]);
 
   function updateParkedCarts(
     updater: ParkedCart[] | ((prev: ParkedCart[]) => ParkedCart[]),
@@ -4016,6 +4173,122 @@ function Cashier({
   const [closingDay, setClosingDay] = useState(false);
   const [activeZReport, setActiveZReport] = useState<ZReport | null>(null);
 
+  function add(product: Product) {
+    setCart((c) => {
+      const found = c.find((x) => x.product.id === product.id);
+      return found
+        ? c.map((x) =>
+            x.product.id === product.id
+              ? { ...x, quantity: Math.min(product.quantity, x.quantity + 1) }
+              : x,
+          )
+        : [...c, { product, quantity: 1 }];
+    });
+    setQuery("");
+    focusScanner();
+  }
+
+  function processBarcode(rawCode: string) {
+    const code = rawCode.trim();
+    if (!code) return;
+    const found = data.products.find((p) => p.barcode.trim() === code);
+    if (found) {
+      if (found.quantity <= 0) {
+        notify(`${found.name} is out of stock`);
+      } else {
+        add(found);
+      }
+    } else {
+      notify(`No item found for barcode ${code}`);
+    }
+    setQuery("");
+    focusScanner();
+  }
+
+  function scan(e: FormEvent) {
+    e.preventDefault();
+    processBarcode(query);
+  }
+
+  // Refocus the barcode input whenever all POS modals are closed
+  useEffect(() => {
+    if (
+      !showParkedModal &&
+      !showReturnModal &&
+      !showSalesLog &&
+      !showZModal &&
+      !activeZReport &&
+      !receipt &&
+      !editingSalePayment
+    ) {
+      focusScanner();
+    }
+  }, [
+    showParkedModal,
+    showReturnModal,
+    showSalesLog,
+    showZModal,
+    activeZReport,
+    receipt,
+    editingSalePayment,
+  ]);
+
+  // Capture-phase barcode buffer so USB scans still work even if focus is not in the scan input
+  useEffect(() => {
+    function handleGlobalScanKey(e: KeyboardEvent) {
+      if (
+        showParkedModal ||
+        showReturnModal ||
+        showSalesLog ||
+        showZModal ||
+        activeZReport ||
+        receipt ||
+        editingSalePayment
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (e.key === "Enter") {
+        if (scanBufferRef.current.length >= 2) {
+          e.preventDefault();
+          const code = scanBufferRef.current;
+          scanBufferRef.current = "";
+          if (scanTimerRef.current) window.clearTimeout(scanTimerRef.current);
+          processBarcode(code);
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        e.preventDefault();
+        scanBufferRef.current += e.key;
+        if (scanTimerRef.current) window.clearTimeout(scanTimerRef.current);
+        scanTimerRef.current = window.setTimeout(() => {
+          scanBufferRef.current = "";
+        }, 300);
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalScanKey, true);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalScanKey, true);
+      if (scanTimerRef.current) window.clearTimeout(scanTimerRef.current);
+    };
+  }, [
+    data.products,
+    showParkedModal,
+    showReturnModal,
+    showSalesLog,
+    showZModal,
+    activeZReport,
+    receipt,
+    editingSalePayment,
+  ]);
+
   const canCorrectPayment =
     role === "owner" ||
     role === "manager" ||
@@ -4052,38 +4325,18 @@ function Cashier({
     notify(`Exported ${salesForDate.length} sales to Excel (.csv)`);
   }
 
+  const inStockProducts = useMemo(
+    () => data.products.filter((p) => p.quantity > 0),
+    [data.products],
+  );
+
   const matches = query
-    ? data.products
-        .filter(
-          (p) =>
-            p.quantity > 0 &&
-            `${p.name} ${p.barcode}`
-              .toLowerCase()
-              .includes(query.toLowerCase()),
+    ? inStockProducts
+        .filter((p) =>
+          `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
         )
         .slice(0, 5)
     : [];
-
-  function add(product: Product) {
-    setCart((c) => {
-      const found = c.find((x) => x.product.id === product.id);
-      return found
-        ? c.map((x) =>
-            x.product.id === product.id
-              ? { ...x, quantity: Math.min(product.quantity, x.quantity + 1) }
-              : x,
-          )
-        : [...c, { product, quantity: 1 }];
-    });
-    setQuery("");
-  }
-
-  function scan(e: FormEvent) {
-    e.preventDefault();
-    const found = data.products.find((p) => p.barcode === query);
-    if (found) add(found);
-    else notify("No item found for that barcode");
-  }
 
   function parkCurrentCart() {
     if (!cart.length) return notify("Cart is empty");
@@ -4110,7 +4363,10 @@ function Cashier({
     setCustomerName("");
     setCustomerPhone("");
     setCustomerTrn("");
+    setQuery("");
+    scanBufferRef.current = "";
     notify(`Order parked on ${registerId} (${label})`);
+    focusScanner();
   }
 
   function resumeParkedCart(held: ParkedCart) {
@@ -4122,7 +4378,9 @@ function Cashier({
     setCustomerTrn(held.customerTrn);
     updateParkedCarts((prev) => prev.filter((p) => p.id !== held.id));
     setShowParkedModal(false);
+    scanBufferRef.current = "";
     notify(`Resumed ${held.label}`);
+    focusScanner();
   }
 
   const subtotal = cart.reduce((n, x) => n + x.product.price * x.quantity, 0);
@@ -4317,15 +4575,15 @@ function Cashier({
 
   return (
     <div className="mx-auto grid max-w-[1400px] items-start gap-4 md:grid-cols-[minmax(0,1fr)_330px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[1fr_430px]">
-      <section>
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <section className="min-w-0">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="eyebrow">
               {branchName} · {registerId} · {emirate}
             </p>
             <h2 className="font-display text-3xl">{t("New sale")}</h2>
-            <p className="mt-2 text-sm text-[#687168]">
-              Scan a barcode or search shared shop inventory.
+            <p className="mt-1 text-xs text-[#687168]">
+              Scan a barcode or tap any item ({inStockProducts.length} in stock)
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -4394,11 +4652,13 @@ function Cashier({
             </button>
           </div>
         </div>
-        <form onSubmit={scan} className="relative mb-5">
+
+        <form onSubmit={scan} className="relative mb-4">
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#1F7A6E]">
             <Icon name="scan" />
           </span>
           <input
+            ref={scanInputRef}
             autoFocus
             className="scan-input"
             value={query}
@@ -4414,6 +4674,7 @@ function Cashier({
                 <button
                   type="button"
                   key={p.id}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => add(p)}
                   className="flex w-full items-center gap-3 border-b border-[#edf0ea] p-3 text-left last:border-0 hover:bg-[#f4f8f7]"
                 >
@@ -4434,30 +4695,44 @@ function Cashier({
             </div>
           )}
         </form>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
-          {data.products
-            .filter((p) => p.quantity > 0)
-            .slice(0, 8)
-            .map((p) => (
-              <button
-                key={p.id}
-                onClick={() => add(p)}
-                className="product-tile"
-              >
-                <div className="mb-5 grid h-9 w-9 place-items-center rounded-lg bg-[#e6f4f1] text-[#1F7A6E]">
-                  <Icon name="box" size={17} />
-                </div>
-                <div className="line-clamp-2 min-h-10 text-sm font-semibold">
-                  {p.name}
-                </div>
-                <div className="mt-1 text-xs text-[#818981]">
-                  {p.size || p.category} {p.color && `· ${p.color}`}
-                </div>
-                <div className="mt-3 font-display text-lg">
-                  <Money value={p.price} />
-                </div>
-              </button>
-            ))}
+
+        {/* Scrollable 6x6 compact product grid showing all in-stock items */}
+        <div className="max-h-[612px] overflow-y-auto pr-1">
+          {inStockProducts.length ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {inStockProducts.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => add(p)}
+                  className="flex h-[94px] flex-col justify-between rounded-xl border border-[#e2e8f0] bg-white p-2.5 text-left transition hover:border-[#2A9D8F] hover:bg-[#f4f8f7] active:scale-[0.98]"
+                >
+                  <div className="min-w-0">
+                    <div className="line-clamp-2 text-[11px] font-semibold leading-tight text-[#0f172a]">
+                      {p.name}
+                    </div>
+                    <div className="mt-0.5 truncate text-[10px] text-[#64748b]">
+                      {p.size || p.category}
+                      {p.color ? ` · ${p.color}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1 pt-1">
+                    <span className="text-xs font-bold text-[#1F7A6E]">
+                      <Money value={p.price} />
+                    </span>
+                    <span className="shrink-0 text-[10px] font-medium text-[#94a3b8]">
+                      ×{p.quantity}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="card p-10 text-center text-sm text-[#64748b]">
+              No products in stock.
+            </div>
+          )}
         </div>
       </section>
 
@@ -4474,6 +4749,7 @@ function Cashier({
             {cart.length > 0 && (
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={parkCurrentCart}
                 className="text-xs font-semibold text-[#1F7A6E] hover:underline"
               >
@@ -4481,9 +4757,14 @@ function Cashier({
               </button>
             )}
             <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setCart([]);
                 setCashReceived("");
+                setQuery("");
+                scanBufferRef.current = "";
+                focusScanner();
               }}
               className="text-xs text-[#b45b43]"
             >
@@ -4518,6 +4799,8 @@ function Cashier({
                 </div>
                 <div className="flex items-center rounded-lg border border-[#e2e8f0]">
                   <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() =>
                       setCart((c) =>
                         c.map((i) =>
@@ -4535,6 +4818,8 @@ function Cashier({
                     {x.quantity}
                   </span>
                   <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() =>
                       setCart((c) =>
                         c.map((i) =>
@@ -4559,6 +4844,8 @@ function Cashier({
                   <Money value={x.product.price * x.quantity} />
                 </div>
                 <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
                     setCart((c) =>
                       c.filter((i) => i.product.id !== x.product.id),
@@ -4578,6 +4865,8 @@ function Cashier({
             <div className="flex gap-1">
               {[0, 5, 10, 15].map((n) => (
                 <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   disabled={!permissions.highDiscount && n > 10}
                   onClick={() => setDiscount(n)}
                   key={n}
@@ -5749,7 +6038,6 @@ function Cashier({
     </div>
   );
 }
-
 function EditSalePaymentModal({
   sale,
   role,
