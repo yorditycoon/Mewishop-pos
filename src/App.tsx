@@ -37,7 +37,7 @@ import {
   type HardwareSettings,
 } from "./hardware";
 
-type Role = "owner" | "manager" | "cashier";
+type Role = "developer" | "owner" | "manager" | "cashier";
 type Language = "en" | "am";
 type Screen =
   | "dashboard"
@@ -4429,6 +4429,7 @@ function Cashier({
   ]);
 
   const canCorrectPayment =
+    role === "developer" ||
     role === "owner" ||
     role === "manager" ||
     permissions.viewFinancials ||
@@ -6294,6 +6295,7 @@ function ActivityHistory({
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
 
   const canCorrectPayment =
+    role === "developer" ||
     role === "owner" ||
     role === "manager" ||
     permissions.viewFinancials ||

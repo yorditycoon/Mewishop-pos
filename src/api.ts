@@ -1,6 +1,6 @@
 import { supabase, supabaseSignUpClient } from "./supabaseClient";
 
-export type Role = "owner" | "manager" | "cashier";
+export type Role = "developer" | "owner" | "manager" | "cashier";
 
 export type StaffPermissions = {
   screens: string[];
@@ -92,7 +92,7 @@ export type ZReport = {
 };
 
 export function defaultPermissionsForRole(role: Role): StaffPermissions {
-  if (role === "owner" || role === "manager") {
+  if (role === "developer" || role === "owner" || role === "manager") {
     return {
       screens: [...ALL_SCREENS],
       viewFinancials: true,
@@ -109,13 +109,12 @@ export function defaultPermissionsForRole(role: Role): StaffPermissions {
     highDiscount: false,
   };
 }
-
 export function normalizePermissions(
   role: Role,
   raw?: Partial<StaffPermissions> | null,
 ): StaffPermissions {
   const fallback = defaultPermissionsForRole(role);
-  if (role === "owner") return fallback;
+  if (role === "developer" || role === "owner") return fallback;
   if (!raw) return fallback;
   const screens = Array.isArray(raw.screens)
     ? Array.from(new Set([...raw.screens, "sessions"]))
@@ -996,8 +995,8 @@ export async function supabaseRequest(
       .eq("id", id)
       .maybeSingle();
     if (!target) throw new Error("Staff member not found");
-    if (target.role === "owner") {
-      throw new Error("Owner permissions cannot be restricted");
+    if (target.role === "developer" || target.role === "owner") {
+      throw new Error("Developer and Owner permissions cannot be restricted");
     }
 
     const updatedPermissions = normalizePermissions(
