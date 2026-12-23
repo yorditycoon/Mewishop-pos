@@ -11,9 +11,11 @@ import JsBarcode from "jsbarcode";
 import Reports from "./Reports";
 import {
   defaultPermissionsForRole,
+  fetchLoginStaffList,
   normalizePermissions,
   signOutAuth,
   supabaseRequest,
+  type LoginStaffOption,
   type StaffPermissions,
   type ZReport,
 } from "./api";
@@ -1284,13 +1286,43 @@ function LoginPage({
   notify: (message: string) => void;
   onLogin: (result: { state: State; user: StaffMember }) => void;
 }) {
+  const [staffList, setStaffList] = useState<LoginStaffOption[]>([]);
+  const [loadingStaff, setLoadingStaff] = useState(true);
+  const [manualEmail, setManualEmail] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchLoginStaffList()
+      .then((list) => {
+        if (!active) return;
+        setStaffList(list);
+        if (list.length > 0) {
+          setEmail(list[0].email);
+        } else {
+          setManualEmail(true);
+        }
+      })
+      .catch(() => {
+        if (active) setManualEmail(true);
+      })
+      .finally(() => {
+        if (active) setLoadingStaff(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!email.trim()) {
+      return notify("Please select your name or enter your email");
+    }
     setSigningIn(true);
     try {
       const result = await request("/login", "cashier", {
@@ -1358,28 +1390,71 @@ function LoginPage({
                 Welcome Back
               </h2>
               <p className="mt-1 text-xs text-[#64748b]">
-                Please Login to your account
+                {manualEmail
+                  ? "Sign in with your email and password"
+                  : "Select your name and enter your password"}
               </p>
             </div>
 
             <div className="space-y-3.5">
               <div>
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email"
-                  className="w-full rounded-xl border border-[#d9e5e3] bg-[#f4f8f7] px-4 py-3 text-sm text-[#0f172a] placeholder-[#94a3b8] focus:border-[#2A9D8F] focus:bg-white focus:outline-none"
-                />
+                {!manualEmail && staffList.length > 0 ? (
+                  <select
+                    required
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      passwordInputRef.current?.focus();
+                    }}
+                    className="w-full rounded-xl border border-[#d9e5e3] bg-[#f4f8f7] px-4 py-3 text-sm font-medium text-[#0f172a] focus:border-[#2A9D8F] focus:bg-white focus:outline-none"
+                  >
+                    {staffList.map((member) => (
+                      <option key={member.id} value={member.email}>
+                        {member.name} ({member.role})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="email"
+                    required
+                    autoFocus={manualEmail}
+                    disabled={loadingStaff}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={loadingStaff ? "Loading staff…" : "Email"}
+                    className="w-full rounded-xl border border-[#d9e5e3] bg-[#f4f8f7] px-4 py-3 text-sm text-[#0f172a] placeholder-[#94a3b8] focus:border-[#2A9D8F] focus:bg-white focus:outline-none"
+                  />
+                )}
+
+                {staffList.length > 0 && (
+                  <div className="mt-1.5 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualEmail((prev) => {
+                          const next = !prev;
+                          setEmail(next ? "" : staffList[0]?.email || "");
+                          return next;
+                        });
+                      }}
+                      className="text-[11px] font-semibold text-[#1F7A6E] hover:underline"
+                    >
+                      {manualEmail
+                        ? "Choose from staff list"
+                        : "Use email instead"}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
                 <div className="relative flex items-center">
                   <input
+                    ref={passwordInputRef}
                     type={showPassword ? "text" : "password"}
                     required
+                    autoFocus={!manualEmail}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
@@ -1411,7 +1486,7 @@ function LoginPage({
             </div>
 
             <button
-              disabled={signingIn}
+              disabled={signingIn || loadingStaff}
               className="primary-button glass-button-accent mt-3 w-full justify-center py-3!"
             >
               {signingIn ? "Logging in…" : "Login"}
@@ -1438,9 +1513,32 @@ function StaffLogin({
   onLogin: (result: { state: State; user: StaffMember }) => void;
   notify: (message: string) => void;
 }) {
+  const [staffList, setStaffList] = useState<LoginStaffOption[]>([]);
+  const [manualEmail, setManualEmail] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchLoginStaffList()
+      .then((list) => {
+        if (!active) return;
+        setStaffList(list);
+        if (list.length > 0) {
+          setEmail(list[0].email);
+        } else {
+          setManualEmail(true);
+        }
+      })
+      .catch(() => {
+        if (active) setManualEmail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function login(event: FormEvent) {
     event.preventDefault();
@@ -1469,7 +1567,7 @@ function StaffLogin({
             <p className="eyebrow">Staff session</p>
             <h3 className="font-display text-2xl">Switch account</h3>
             <p className="mt-1 text-xs text-[#64748b]">
-              Sign in with your staff email and password.
+              Select your name and enter your password.
             </p>
           </div>
           <button
@@ -1482,20 +1580,61 @@ function StaffLogin({
           </button>
         </div>
         <div className="space-y-4">
-          <label className="field-label">
-            Email address
-            <input
-              autoFocus
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              required
-            />
-          </label>
+          {!manualEmail && staffList.length > 0 ? (
+            <label className="field-label">
+              Staff member
+              <select
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  passwordRef.current?.focus();
+                }}
+                required
+              >
+                {staffList.map((member) => (
+                  <option key={member.id} value={member.email}>
+                    {member.name} ({member.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="field-label">
+              Email address
+              <input
+                autoFocus
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                required
+              />
+            </label>
+          )}
+
+          {staffList.length > 0 && (
+            <div className="-mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setManualEmail((prev) => {
+                    const next = !prev;
+                    setEmail(next ? "" : staffList[0]?.email || "");
+                    return next;
+                  });
+                }}
+                className="text-[11px] font-semibold text-[#1F7A6E] hover:underline"
+              >
+                {manualEmail ? "Choose from staff list" : "Use email instead"}
+              </button>
+            </div>
+          )}
+
           <label className="field-label">
             Password
             <input
+              ref={passwordRef}
+              autoFocus={!manualEmail}
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}

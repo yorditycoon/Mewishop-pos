@@ -408,6 +408,42 @@ export async function signOutAuth() {
   await supabase.auth.signOut();
 }
 
+export type LoginStaffOption = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+};
+
+export async function fetchLoginStaffList(): Promise<LoginStaffOption[]> {
+  const { data, error } = await supabase.rpc("get_login_staff_list");
+  if (!error && Array.isArray(data)) {
+    return data
+      .filter((row: any) => row?.email)
+      .map((row: any) => ({
+        id: String(row.id),
+        name: String(row.name),
+        email: String(row.email),
+        role: (row.role as Role) || "cashier",
+      }));
+  }
+
+  // Fallback if RPC is not installed yet
+  const fallback = await supabase
+    .from("staff")
+    .select("id, name, email, role")
+    .order("name", { ascending: true });
+  if (fallback.error || !fallback.data) return [];
+  return fallback.data
+    .filter((row) => row.email)
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: (row.role as Role) || "cashier",
+    }));
+}
+
 export async function supabaseRequest(
   path: string,
   role: Role,
