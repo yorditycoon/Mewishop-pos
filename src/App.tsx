@@ -730,7 +730,11 @@ export default function App() {
 
   useEffect(() => {
     if (!staff) return;
-    if (role !== "owner" && !activePermissions.screens.includes(screen)) {
+    if (
+      role !== "developer" &&
+      role !== "owner" &&
+      !activePermissions.screens.includes(screen)
+    ) {
       const firstAllowed =
         (activePermissions.screens[0] as Screen) || "sessions";
       setScreen(firstAllowed);
@@ -832,7 +836,9 @@ export default function App() {
   };
 
   const canOpen = (item: { id: Screen }) =>
-    role === "owner" || activePermissions.screens.includes(item.id);
+    role === "developer" ||
+    role === "owner" ||
+    activePermissions.screens.includes(item.id);
 
   const notifications = [
     ...data.products
@@ -875,350 +881,365 @@ export default function App() {
   ].slice(0, 8);
 
   const unreadCount = notificationsRead ? 0 : notifications.length;
-
   return (
     <LanguageContext.Provider value={{ language, t }}>
       <div className="min-h-screen bg-[#f4f8f7] text-[#0f172a]">
-        {sidebarOpen && (
-          <aside className="fixed inset-y-0 left-0 z-30 flex w-[246px] flex-col bg-[#0F292E] px-4 py-5 text-white shadow-xl">
-            <div className="mb-8 flex items-center justify-between gap-2 px-2">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#2A9D8F] text-white">
-                  <Icon name="trend" />
-                </div>
-                <div>
-                  <div className="font-display text-[20px] leading-none">
-                    Nova POS
-                  </div>
-                  <div className="mt-1 text-[10px] uppercase tracking-[.2em] text-white/50">
-                    {branchName}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="rounded-lg px-2 py-1 text-xs font-bold text-white/60 hover:bg-white/10 hover:text-white"
-                title="Hide sidebar"
-              >
-                ✕
-              </button>
-            </div>
-            <nav className="space-y-1 overflow-y-auto">
-              {nav.filter(canOpen).map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setScreen(item.id)}
-                  className={`nav-item ${screen === item.id ? "active" : ""}`}
-                >
-                  <Icon name={item.id} />
-                  <span>{item.label}</span>
-                  {screen === item.id && (
-                    <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2A9D8F]" />
-                  )}
-                </button>
-              ))}
-            </nav>
-            <div className="mt-auto space-y-1 pt-3">
-              <button
-                type="button"
-                onClick={() => setScreen("sessions")}
-                className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
-              >
-                <div className="grid h-9 w-9 place-items-center rounded-full bg-[#2A9D8F]/25 text-xs font-bold text-[#8ee3d7]">
-                  {roleProfile.initials}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">
-                    {roleProfile.name}
-                  </div>
-                  <div className="text-[11px] capitalize text-white/50">
-                    {role}
-                  </div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
-              >
-                <Icon name="logout" size={15} />
-                <span>{t("Sign out")}</span>
-              </button>
-            </div>
-          </aside>
-        )}
-
-        <main
-          className={`min-h-screen transition-all ${sidebarOpen ? "lg:pl-[246px]" : "pl-0"}`}
-        >
-          <header className="sticky top-0 z-20 flex h-[74px] items-center border-b border-[#d9e5e3] bg-[#f4f8f7]/95 px-5 backdrop-blur md:px-8">
+        {/* Full-width top header (outside the sidebar) */}
+        <header className="sticky top-0 z-40 flex h-[60px] items-center justify-between gap-3 border-b border-[#d9e5e3] bg-[#f4f8f7]/95 px-4 backdrop-blur md:px-8 lg:h-[64px]">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen((prev) => !prev)}
-              className="glass-button mr-3 inline-flex px-3! text-xs! font-bold! text-[#0F292E]"
+              className="glass-button hidden shrink-0 px-3! text-xs! font-bold! text-[#0F292E] lg:inline-flex"
               title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+              aria-expanded={sidebarOpen}
             >
               {sidebarOpen ? "☰ Hide" : "☰ Menu"}
             </button>
-            <div className="flex-1">
-              <div className="text-[11px] font-semibold uppercase tracking-[.15em] text-[#64748b]">
-                {role === "owner"
-                  ? t("Owner workspace")
-                  : role === "manager"
-                    ? t("Manager workspace")
-                    : t("Cashier workspace")}
+
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-[#2A9D8F] text-white shadow-xs">
+                <Icon name="trend" size={18} />
               </div>
-              <h1 className="font-display text-xl capitalize">
-                {nav.find((n) => n.id === screen)?.label}
-              </h1>
+              <div className="min-w-0">
+                <div className="font-display text-[17px] leading-none text-[#0F292E]">
+                  Nova POS
+                </div>
+                <div className="mt-1 truncate text-[10px] font-semibold uppercase tracking-[.16em] text-[#1F7A6E]">
+                  {branchName}
+                </div>
+              </div>
             </div>
-            <div className="hidden items-center gap-2 rounded-full border border-[#d9e5e3] bg-white px-3 py-2 text-xs text-[#475569] sm:flex">
-              <span className="h-2 w-2 rounded-full bg-[#2A9D8F]" />{" "}
-              {t("Store open")} · {branchName} · {registerId}
-            </div>
+          </div>
+
+          {/* Clicking empty header space also hides the sidebar */}
+          <div
+            className="flex-1 self-stretch"
+            onClick={() => {
+              if (sidebarOpen) setSidebarOpen(false);
+            }}
+          />
+
+          <div className="relative">
             <button
-              onClick={() => setLanguage(language === "en" ? "am" : "en")}
-              className="ml-2 flex h-10 items-center gap-1.5 rounded-full border border-[#d9e5e3] bg-white px-3 text-[11px] font-bold text-[#475569] transition hover:border-[#2A9D8F]"
-              aria-label={
-                language === "en" ? "Switch to Amharic" : "Switch to English"
-              }
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                setNotificationsOpen((open) => !open);
+              }}
+              className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#475569] transition ${
+                notificationsOpen
+                  ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/25"
+                  : "border-[#d9e5e3]"
+              }`}
+              aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
             >
-              <span className={language === "en" ? "text-[#1F7A6E]" : ""}>
-                EN
-              </span>
-              <span className="text-[#cbd5e1]">/</span>
-              <span className={language === "am" ? "text-[#1F7A6E]" : ""}>
-                አማ
-              </span>
+              <Icon name="bell" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#ef4444] px-1 text-[9px] font-bold text-white">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
             </button>
-            <div className="relative ml-3">
-              <button
-                onClick={() => setNotificationsOpen((open) => !open)}
-                className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#475569] transition ${notificationsOpen ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/25" : "border-[#d9e5e3]"}`}
-                aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-              >
-                <Icon name="bell" />
-                {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#ef4444] px-1 text-[9px] font-bold text-white">
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </span>
-                )}
-              </button>
-              {notificationsOpen && (
-                <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#d9e5e3] bg-white shadow-2xl">
-                  <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
-                    <div>
-                      <h3 className="text-sm font-bold">
-                        {t("Notifications")}
-                      </h3>
-                      <p className="mt-0.5 text-[11px] text-[#64748b]">
-                        {notifications.length
-                          ? `${notifications.length} items need attention`
-                          : "Everything is up to date"}
+
+            {notificationsOpen && (
+              <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#d9e5e3] bg-white shadow-2xl">
+                <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
+                  <div>
+                    <h3 className="text-sm font-bold">{t("Notifications")}</h3>
+                    <p className="mt-0.5 text-[11px] text-[#64748b]">
+                      {notifications.length
+                        ? `${notifications.length} items need attention`
+                        : "Everything is up to date"}
+                    </p>
+                  </div>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setNotificationsRead(true)}
+                      className="text-[11px] font-semibold text-[#1F7A6E]"
+                    >
+                      {t("Mark all read")}
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-[390px] overflow-y-auto">
+                  {notifications.length ? (
+                    notifications.map((notification) => (
+                      <button
+                        key={notification.id}
+                        type="button"
+                        onClick={() => {
+                          setNotificationsRead(true);
+                          setNotificationsOpen(false);
+                          if (notification.id.startsWith("stock-"))
+                            setScreen("inventory");
+                          if (notification.id.startsWith("merchant-"))
+                            setScreen("merchants");
+                          if (notification.id.startsWith("expense-"))
+                            setScreen("expenses");
+                          if (notification.id.startsWith("history-"))
+                            setScreen("history");
+                        }}
+                        className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f4f8f7]"
+                      >
+                        <span
+                          className={`grid h-9 w-9 flex-none place-items-center rounded-xl ${
+                            notification.tone === "warning"
+                              ? "bg-[#fef2f2] text-[#dc2626]"
+                              : notification.tone === "money"
+                                ? "bg-[#e6f4f1] text-[#1F7A6E]"
+                                : "bg-[#eff6ff] text-[#2563eb]"
+                          }`}
+                        >
+                          <Icon name={notification.icon} size={17} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-[#0f172a]">
+                            {notification.title}
+                          </span>
+                          <span className="mt-1 block text-[11px] leading-relaxed text-[#64748b]">
+                            {notification.detail}
+                          </span>
+                        </span>
+                        {!notificationsRead && (
+                          <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[#2A9D8F]" />
+                        )}
+                      </button>
+                    ))
+                  ) : (
+                    <div className="p-8 text-center">
+                      <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
+                        <Icon name="check" />
+                      </div>
+                      <p className="text-sm font-semibold">
+                        No new notifications
+                      </p>
+                      <p className="mt-1 text-xs text-[#64748b]">
+                        New stock, account, and payment alerts will appear here.
                       </p>
                     </div>
-                    {unreadCount > 0 && (
-                      <button
-                        onClick={() => setNotificationsRead(true)}
-                        className="text-[11px] font-semibold text-[#1F7A6E]"
-                      >
-                        {t("Mark all read")}
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-[390px] overflow-y-auto">
-                    {notifications.length ? (
-                      notifications.map((notification) => (
-                        <button
-                          key={notification.id}
-                          onClick={() => {
-                            setNotificationsRead(true);
-                            setNotificationsOpen(false);
-                            if (notification.id.startsWith("stock-"))
-                              setScreen("inventory");
-                            if (notification.id.startsWith("merchant-"))
-                              setScreen("merchants");
-                            if (notification.id.startsWith("expense-"))
-                              setScreen("expenses");
-                            if (notification.id.startsWith("history-"))
-                              setScreen("history");
-                          }}
-                          className="flex w-full gap-3 border-b border-[#f1f5f9] p-4 text-left last:border-0 hover:bg-[#f4f8f7]"
-                        >
-                          <span
-                            className={`grid h-9 w-9 flex-none place-items-center rounded-xl ${
-                              notification.tone === "warning"
-                                ? "bg-[#fef2f2] text-[#dc2626]"
-                                : notification.tone === "money"
-                                  ? "bg-[#e6f4f1] text-[#1F7A6E]"
-                                  : "bg-[#eff6ff] text-[#2563eb]"
-                            }`}
-                          >
-                            <Icon name={notification.icon} size={17} />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold text-[#0f172a]">
-                              {notification.title}
-                            </span>
-                            <span className="mt-1 block text-[11px] leading-relaxed text-[#64748b]">
-                              {notification.detail}
-                            </span>
-                          </span>
-                          {!notificationsRead && (
-                            <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[#2A9D8F]" />
-                          )}
-                        </button>
-                      ))
-                    ) : (
-                      <div className="p-8 text-center">
-                        <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
-                          <Icon name="check" />
-                        </div>
-                        <p className="text-sm font-semibold">
-                          No new notifications
-                        </p>
-                        <p className="mt-1 text-xs text-[#64748b]">
-                          New stock, account, and payment alerts will appear
-                          here.
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setScreen("sessions")}
-              className="ml-2 flex h-10 items-center gap-2 rounded-full bg-[#e6f4f1] px-3 text-xs font-bold text-[#1F7A6E] lg:hidden"
-              title={roleProfile.name}
-            >
-              {roleProfile.initials}
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="ml-2 grid h-10 w-10 place-items-center rounded-full border border-[#d9e5e3] bg-white text-[#dc2626] transition hover:bg-[#fef2f2] lg:hidden"
-              aria-label={t("Sign out")}
-              title={t("Sign out")}
-            >
-              <Icon name="logout" size={17} />
-            </button>
-          </header>
-
-          <div className="p-5 pb-24 md:p-8">
-            {screen === "dashboard" && (
-              <Dashboard
-                data={data}
-                staffName={staff.name}
-                setScreen={setScreen}
-              />
-            )}
-            {screen === "receiving" && (
-              <Receiving
-                data={data}
-                role={role}
-                branchName={branchName}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "inventory" && (
-              <Inventory
-                data={data}
-                role={role}
-                permissions={activePermissions}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "categories" && <CategoriesPage notify={setToast} />}
-            {screen === "cashier" && (
-              <Cashier
-                data={data}
-                role={role}
-                permissions={activePermissions}
-                registerId={registerId}
-                branchName={branchName}
-                onRegisterChange={updateRegister}
-                onBranchChange={updateBranch}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "expenses" && (
-              <Expenses
-                data={data}
-                role={role}
-                permissions={activePermissions}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "merchants" && (
-              <Merchants
-                data={data}
-                role={role}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "reports" && (
-              <Reports
-                data={data}
-                role={role}
-                permissions={activePermissions}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "history" && (
-              <ActivityHistory
-                data={data}
-                role={role}
-                permissions={activePermissions}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "staff" && (
-              <StaffAccounts
-                data={data}
-                role={role}
-                onData={setData}
-                notify={setToast}
-              />
-            )}
-            {screen === "sessions" && (
-              <SessionControl
-                data={data}
-                onSwitch={() => setShowLogin(true)}
-                onSignOut={handleSignOut}
-              />
-            )}
-            {screen === "hardware" && (
-              <HardwareSetup
-                role={role}
-                registerId={registerId}
-                branchName={branchName}
-                onRegisterChange={updateRegister}
-                onBranchChange={updateBranch}
-                notify={setToast}
-              />
+              </div>
             )}
           </div>
-        </main>
+        </header>
 
-        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1 overflow-x-auto rounded-2xl bg-[#0F292E] p-2 text-white shadow-xl lg:hidden">
+        {/* Push layout: sidebar sits side-by-side with main (no overlay, no blur) */}
+        <div className="flex min-h-[calc(100vh-64px)]">
+          {sidebarOpen && (
+            <aside className="sticky top-[64px] z-30 hidden h-[calc(100vh-64px)] w-[236px] flex-none flex-col bg-[#0F292E] px-3.5 py-4 text-white lg:flex">
+              <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                {nav.filter(canOpen).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setScreen(item.id);
+                      setSidebarOpen(false);
+                    }}
+                    className={`nav-item ${screen === item.id ? "active" : ""}`}
+                  >
+                    <Icon name={item.id} size={17} />
+                    <span>{item.label}</span>
+                    {screen === item.id && (
+                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2A9D8F]" />
+                    )}
+                  </button>
+                ))}
+              </nav>
+
+              <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setLanguage(language === "en" ? "am" : "en")}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-white/75 transition hover:bg-white/10 hover:text-white"
+                  aria-label={
+                    language === "en"
+                      ? "Switch to Amharic"
+                      : "Switch to English"
+                  }
+                >
+                  <span>Language</span>
+                  <span className="flex items-center gap-1 font-bold">
+                    <span
+                      className={
+                        language === "en" ? "text-[#2A9D8F]" : "text-white/45"
+                      }
+                    >
+                      EN
+                    </span>
+                    <span className="text-white/30">/</span>
+                    <span
+                      className={
+                        language === "am" ? "text-[#2A9D8F]" : "text-white/45"
+                      }
+                    >
+                      አማ
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    setShowLogin(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
+                >
+                  <div className="grid h-9 w-9 place-items-center rounded-full bg-[#e6f4f1] text-xs font-bold text-[#1F7A6E]">
+                    {roleProfile.initials}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">
+                      {roleProfile.name}
+                    </div>
+                    <div className="text-[11px] capitalize text-white/45">
+                      {role}
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-white/45">
+                    {t("Switch")}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
+                >
+                  <Icon name="logout" size={15} />
+                  <span>{t("Sign out")}</span>
+                </button>
+              </div>
+            </aside>
+          )}
+
+          {/* Clicking anywhere on the main screen auto-hides the sidebar without blocking clicks */}
+          <main
+            onClick={() => {
+              if (sidebarOpen) setSidebarOpen(false);
+            }}
+            className="min-w-0 flex-1"
+          >
+            <div className="p-4 pb-28 md:p-8 lg:pb-8">
+              {screen === "dashboard" && (
+                <Dashboard
+                  data={data}
+                  staffName={staff.name}
+                  setScreen={setScreen}
+                />
+              )}
+              {screen === "receiving" && (
+                <Receiving
+                  data={data}
+                  role={role}
+                  branchName={branchName}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "inventory" && (
+                <Inventory
+                  data={data}
+                  role={role}
+                  permissions={activePermissions}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "categories" && <CategoriesPage notify={setToast} />}
+              {screen === "cashier" && (
+                <Cashier
+                  data={data}
+                  role={role}
+                  permissions={activePermissions}
+                  registerId={registerId}
+                  branchName={branchName}
+                  onRegisterChange={updateRegister}
+                  onBranchChange={updateBranch}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "expenses" && (
+                <Expenses
+                  data={data}
+                  role={role}
+                  permissions={activePermissions}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "merchants" && (
+                <Merchants
+                  data={data}
+                  role={role}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "reports" && (
+                <Reports
+                  data={data}
+                  role={role}
+                  permissions={activePermissions}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "history" && (
+                <ActivityHistory
+                  data={data}
+                  role={role}
+                  permissions={activePermissions}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "staff" && (
+                <StaffAccounts
+                  data={data}
+                  role={role}
+                  onData={setData}
+                  notify={setToast}
+                />
+              )}
+              {screen === "sessions" && (
+                <SessionControl
+                  data={data}
+                  onSwitch={() => setShowLogin(true)}
+                  onSignOut={handleSignOut}
+                />
+              )}
+              {screen === "hardware" && (
+                <HardwareSetup
+                  role={role}
+                  registerId={registerId}
+                  branchName={branchName}
+                  onRegisterChange={updateRegister}
+                  onBranchChange={updateBranch}
+                  notify={setToast}
+                />
+              )}
+            </div>
+          </main>
+        </div>
+
+        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1.5 overflow-x-auto rounded-2xl bg-[#0F292E] p-2 text-white shadow-xl lg:hidden">
           {nav.filter(canOpen).map((item) => (
             <button
               key={item.id}
+              type="button"
               onClick={() => setScreen(item.id)}
-              className={`flex h-12 min-w-[72px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2 ${screen === item.id ? "bg-[#2A9D8F] text-white" : "text-white/60"}`}
+              className={`flex h-12 min-w-[76px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 ${
+                screen === item.id ? "bg-[#2A9D8F] text-white" : "text-white/65"
+              }`}
             >
               <Icon name={item.id} size={17} />
-              <span className="max-w-[68px] truncate text-[9px]">
+              <span className="whitespace-nowrap text-[10px] font-medium">
                 {item.label}
               </span>
             </button>
@@ -4192,16 +4213,20 @@ function Cashier({
     loadParkedCarts(registerId),
   );
   const [showParkedModal, setShowParkedModal] = useState(false);
+  const [showToolsModal, setShowToolsModal] = useState(false);
 
   useEffect(() => {
     setParkedCarts(loadParkedCarts(registerId));
   }, [registerId]);
 
-  // Reload the active cart if the cashier switches registerId
+  // Reload the active cart if the cashier switches registerId (guarded against overwrite)
   const prevRegisterRef = useRef(registerId);
+  const skipNextSaveRef = useRef(false);
+
   useEffect(() => {
     if (prevRegisterRef.current === registerId) return;
     prevRegisterRef.current = registerId;
+    skipNextSaveRef.current = true;
     const next = loadActiveCart(registerId);
     setCart(next.items);
     setDiscount(next.discount);
@@ -4213,10 +4238,20 @@ function Cashier({
     setCustomerPhone(next.customerPhone);
     setCustomerAddress(next.customerAddress);
     setCustomerTrn(next.customerTrn);
+    setShowB2B(
+      Boolean(
+        next.customerName || next.customerTrn || next.method === "Credit",
+      ),
+    );
+    setLastTender(null);
   }, [registerId]);
 
   // Persist the active cart across tab switches
   useEffect(() => {
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
     saveActiveCart(registerId, {
       items: cart,
       discount,
@@ -4352,6 +4387,7 @@ function Cashier({
   // Refocus the barcode input whenever all POS modals are closed
   useEffect(() => {
     if (
+      !showToolsModal &&
       !showParkedModal &&
       !showReturnModal &&
       !showSalesLog &&
@@ -4363,6 +4399,7 @@ function Cashier({
       focusScanner();
     }
   }, [
+    showToolsModal,
     showParkedModal,
     showReturnModal,
     showSalesLog,
@@ -4376,6 +4413,7 @@ function Cashier({
   useEffect(() => {
     function handleGlobalScanKey(e: KeyboardEvent) {
       if (
+        showToolsModal ||
         showParkedModal ||
         showReturnModal ||
         showSalesLog ||
@@ -4419,6 +4457,7 @@ function Cashier({
     };
   }, [
     data.products,
+    showToolsModal,
     showParkedModal,
     showReturnModal,
     showSalesLog,
@@ -4500,9 +4539,12 @@ function Cashier({
     setCart([]);
     setDiscount(0);
     setCashReceived("");
+    setSplitCash("");
     setCustomerName("");
     setCustomerPhone("");
+    setCustomerAddress("");
     setCustomerTrn("");
+    setShowB2B(false);
     setQuery("");
     scanBufferRef.current = "";
     notify(`Order parked on ${registerId} (${label})`);
@@ -4516,6 +4558,7 @@ function Cashier({
     setCustomerName(held.customerName);
     setCustomerPhone(held.customerPhone);
     setCustomerTrn(held.customerTrn);
+    setShowB2B(Boolean(held.customerName || held.customerTrn));
     updateParkedCarts((prev) => prev.filter((p) => p.id !== held.id));
     setShowParkedModal(false);
     scanBufferRef.current = "";
@@ -4607,6 +4650,8 @@ function Cashier({
       setCustomerAddress("");
       setCustomerTrn("");
       setShowB2B(false);
+      setQuery("");
+      scanBufferRef.current = "";
       const opensDrawer =
         method === "Cash" || (method === "Split" && splitCashNum > 0);
       if (hw.receiptPrinter) {
@@ -4716,81 +4761,43 @@ function Cashier({
   return (
     <div className="mx-auto grid max-w-[1400px] items-start gap-4 md:grid-cols-[minmax(0,1fr)_330px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[1fr_430px]">
       <section className="min-w-0">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="eyebrow">
-              {branchName} · {registerId} · {emirate}
-            </p>
-            <h2 className="font-display text-3xl">{t("New sale")}</h2>
-            <p className="mt-1 text-xs text-[#687168]">
-              Scan a barcode or tap any item ({inStockProducts.length} in stock)
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={registerId}
-              onChange={(e) => onRegisterChange(e.target.value)}
-              className="filter-select"
-              aria-label="Register number"
-            >
-              {REGISTER_OPTIONS.map((reg) => (
-                <option key={reg} value={reg}>
-                  {reg}
-                </option>
-              ))}
-              {!REGISTER_OPTIONS.includes(registerId) && (
-                <option value={registerId}>{registerId}</option>
-              )}
-            </select>
-            <input
-              value={branchName}
-              onChange={(e) => onBranchChange(e.target.value)}
-              className="filter-select w-36"
-              aria-label="Shop / branch name"
-              placeholder="Shop / Branch"
-            />
-            <select
-              value={emirate}
-              onChange={(e) => setEmirate(e.target.value)}
-              className="filter-select"
-              aria-label="UAE Emirate"
-            >
-              {UAE_EMIRATES.map((em) => (
-                <option key={em} value={em}>
-                  {em} (VAT)
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowParkedModal(true)}
-              className="glass-button"
-            >
-              Held orders ({parkedCarts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setReturnSearch("");
-                setSelectedReturnSale(null);
-                setReturnQtys({});
-                setShowReturnModal(true);
-              }}
-              className="glass-button"
-            >
-              Return / Credit note
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZCashier(requestStaff.name);
-                setShowSalesLog(true);
-              }}
-              className="glass-button"
-            >
-              <Icon name="printer" /> X/Z Reports & daily sales
-            </button>
-          </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowParkedModal(true)}
+            className="glass-button"
+          >
+            Held orders ({parkedCarts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setReturnSearch("");
+              setSelectedReturnSale(null);
+              setReturnQtys({});
+              setShowReturnModal(true);
+            }}
+            className="glass-button"
+          >
+            Return / Credit note
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setZCashier(requestStaff.name);
+              setShowSalesLog(true);
+            }}
+            className="glass-button"
+          >
+            <Icon name="printer" /> X/Z Reports
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowToolsModal(true)}
+            className="glass-button"
+          >
+            Tools
+          </button>
         </div>
 
         <form onSubmit={scan} className="relative mb-4">
@@ -4876,7 +4883,7 @@ function Cashier({
         </div>
       </section>
 
-      <aside className="card flex min-h-[540px] flex-col overflow-hidden md:sticky md:top-[90px] xl:min-h-[680px]">
+      <aside className="card flex min-h-[540px] flex-col overflow-hidden md:sticky md:top-[80px] xl:min-h-[680px]">
         <div className="flex items-center justify-between border-b border-[#e2e8f0] p-5">
           <div>
             <h3 className="section-title">{t("Current order")}</h3>
@@ -4901,7 +4908,9 @@ function Cashier({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setCart([]);
+                setDiscount(0);
                 setCashReceived("");
+                setSplitCash("");
                 setQuery("");
                 scanBufferRef.current = "";
                 focusScanner();
@@ -5207,6 +5216,77 @@ function Cashier({
           </button>
         </div>
       </aside>
+
+      {showToolsModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <p className="eyebrow">Counter settings</p>
+                <h3 className="font-display text-2xl">POS Tools</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowToolsModal(false)}
+                className="icon-button text-lg"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <label className="field-label">
+                Register
+                <select
+                  value={registerId}
+                  onChange={(e) => onRegisterChange(e.target.value)}
+                >
+                  {REGISTER_OPTIONS.map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
+                  {!REGISTER_OPTIONS.includes(registerId) && (
+                    <option value={registerId}>{registerId}</option>
+                  )}
+                </select>
+              </label>
+
+              <label className="field-label">
+                Shop / Branch name
+                <input
+                  value={branchName}
+                  onChange={(e) => onBranchChange(e.target.value)}
+                  placeholder="Shop / Branch"
+                />
+              </label>
+
+              <label className="field-label">
+                UAE Emirate (VAT)
+                <select
+                  value={emirate}
+                  onChange={(e) => setEmirate(e.target.value)}
+                >
+                  {UAE_EMIRATES.map((em) => (
+                    <option key={em} value={em}>
+                      {em} (VAT)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowToolsModal(false)}
+              className="primary-button glass-button-accent mt-6 w-full justify-center"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {showParkedModal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[#0f172a]/60 p-4 backdrop-blur-sm">
