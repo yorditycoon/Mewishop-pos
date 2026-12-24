@@ -441,3 +441,90 @@
     background: #ffffff;
   }
 }
+:root {
+  /* Default matches your current Nova POS theme.
+     Swap to #0b52f5 for the exact royal blue in your reference. */
+  --pos-bar-bg: #0f292e;
+  --pos-bar-accent: #1f7a6e;
+  /* Must match the background color of your main workspace */
+  --pos-page-bg: #f4f8f7;
+}
+
+.pos-bar {
+  background-color: var(--pos-bar-bg);
+}
+
+/* Keep smooth scrolling while hiding the scrollbar so the right-edge curve never breaks */
+.pos-sidebar-nav {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.pos-sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.pos-nav-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.8rem;
+  border-radius: 9999px 0 0 9999px;
+  padding: 0.72rem 1rem 0.72rem 1.15rem;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  background-color: transparent;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+.pos-nav-item:hover:not(.active) {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.pos-nav-item.active {
+  z-index: 2;
+  background-color: var(--pos-page-bg);
+  color: var(--pos-bar-accent);
+  font-weight: 700;
+}
+
+/* Concave quarter-circle curves connecting the active tab into the main screen */
+.pos-nav-item.active::before,
+.pos-nav-item.active::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+
+.pos-nav-item.active::before {
+  top: -21px;
+  background: radial-gradient(
+    circle at 0 0,
+    transparent 21px,
+    var(--pos-page-bg) 21.8px
+  );
+}
+
+.pos-nav-item.active::after {
+  bottom: -21px;
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent 21px,
+    var(--pos-page-bg) 21.8px
+  );
+}
+
+.pos-mobile-tab-active {
+  background-color: var(--pos-page-bg);
+  color: var(--pos-bar-accent);
+  font-weight: 700;
+}

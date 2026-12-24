@@ -685,9 +685,6 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [toast, setToast] = useState("");
   const [showLogin, setShowLogin] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
-  );
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [registerId, setRegisterId] = useState<string>(() => loadRegisterId());
@@ -881,56 +878,36 @@ export default function App() {
   ].slice(0, 8);
 
   const unreadCount = notificationsRead ? 0 : notifications.length;
+
   return (
     <LanguageContext.Provider value={{ language, t }}>
       <div className="min-h-screen bg-[#f4f8f7] text-[#0f172a]">
-        {/* Full-width top header (outside the sidebar) */}
-        <header className="sticky top-0 z-40 flex h-[60px] items-center justify-between gap-3 border-b border-[#d9e5e3] bg-[#f4f8f7]/95 px-4 backdrop-blur md:px-8 lg:h-[64px]">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((prev) => !prev)}
-              className="glass-button hidden shrink-0 px-3! text-xs! font-bold! text-[#0F292E] lg:inline-flex"
-              title={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-              aria-expanded={sidebarOpen}
-            >
-              {sidebarOpen ? "☰ Hide" : "☰ Menu"}
-            </button>
-
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-[#2A9D8F] text-white shadow-xs">
-                <Icon name="trend" size={18} />
+        {/* Fixed top header (starts beside the fixed sidebar on desktop; shows brand on mobile only) */}
+        <header className="pos-bar fixed inset-x-0 top-0 z-30 flex h-[60px] items-center justify-between gap-3 border-b border-white/10 px-4 md:px-6 lg:left-[236px] lg:h-[64px]">
+          <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
+            <div className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-[#2A9D8F] text-white shadow-xs">
+              <Icon name="trend" size={18} />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display text-[17px] leading-none text-white">
+                Nova POS
               </div>
-              <div className="min-w-0">
-                <div className="font-display text-[17px] leading-none text-[#0F292E]">
-                  Nova POS
-                </div>
-                <div className="mt-1 truncate text-[10px] font-semibold uppercase tracking-[.16em] text-[#1F7A6E]">
-                  {branchName}
-                </div>
+              <div className="mt-1 truncate text-[10px] font-semibold uppercase tracking-[.16em] text-[#99f6e4]">
+                {branchName}
               </div>
             </div>
           </div>
 
-          {/* Clicking empty header space also hides the sidebar */}
-          <div
-            className="flex-1 self-stretch"
-            onClick={() => {
-              if (sidebarOpen) setSidebarOpen(false);
-            }}
-          />
+          <div className="flex-1" />
 
           <div className="relative">
             <button
               type="button"
-              onClick={() => {
-                setSidebarOpen(false);
-                setNotificationsOpen((open) => !open);
-              }}
-              className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white text-[#475569] transition ${
+              onClick={() => setNotificationsOpen((open) => !open)}
+              className={`relative grid h-10 w-10 place-items-center rounded-full border bg-white/10 text-white transition hover:bg-white/20 ${
                 notificationsOpen
-                  ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/25"
-                  : "border-[#d9e5e3]"
+                  ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/40"
+                  : "border-white/15"
               }`}
               aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
             >
@@ -946,7 +923,9 @@ export default function App() {
               <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[#d9e5e3] bg-white shadow-2xl">
                 <div className="flex items-center justify-between border-b border-[#e2e8f0] p-4">
                   <div>
-                    <h3 className="text-sm font-bold">{t("Notifications")}</h3>
+                    <h3 className="text-sm font-bold text-[#0f172a]">
+                      {t("Notifications")}
+                    </h3>
                     <p className="mt-0.5 text-[11px] text-[#64748b]">
                       {notifications.length
                         ? `${notifications.length} items need attention`
@@ -1012,7 +991,7 @@ export default function App() {
                       <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-[#e6f4f1] text-[#1F7A6E]">
                         <Icon name="check" />
                       </div>
-                      <p className="text-sm font-semibold">
+                      <p className="text-sm font-semibold text-[#0f172a]">
                         No new notifications
                       </p>
                       <p className="mt-1 text-xs text-[#64748b]">
@@ -1026,216 +1005,205 @@ export default function App() {
           </div>
         </header>
 
-        {/* Push layout: sidebar sits side-by-side with main (no overlay, no blur) */}
-        <div className="flex min-h-[calc(100vh-64px)]">
-          {sidebarOpen && (
-            <aside className="sticky top-[64px] z-30 hidden h-[calc(100vh-64px)] w-[236px] flex-none flex-col bg-[#0F292E] px-3.5 py-4 text-white lg:flex">
-              <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto">
-                {nav.filter(canOpen).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setScreen(item.id);
-                      setSidebarOpen(false);
-                    }}
-                    className={`nav-item ${screen === item.id ? "active" : ""}`}
-                  >
-                    <Icon name={item.id} size={17} />
-                    <span>{item.label}</span>
-                    {screen === item.id && (
-                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#2A9D8F]" />
-                    )}
-                  </button>
-                ))}
-              </nav>
-
-              <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setLanguage(language === "en" ? "am" : "en")}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-white/75 transition hover:bg-white/10 hover:text-white"
-                  aria-label={
-                    language === "en"
-                      ? "Switch to Amharic"
-                      : "Switch to English"
-                  }
-                >
-                  <span>Language</span>
-                  <span className="flex items-center gap-1 font-bold">
-                    <span
-                      className={
-                        language === "en" ? "text-[#2A9D8F]" : "text-white/45"
-                      }
-                    >
-                      EN
-                    </span>
-                    <span className="text-white/30">/</span>
-                    <span
-                      className={
-                        language === "am" ? "text-[#2A9D8F]" : "text-white/45"
-                      }
-                    >
-                      አማ
-                    </span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setShowLogin(true);
-                  }}
-                  className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
-                >
-                  <div className="grid h-9 w-9 place-items-center rounded-full bg-[#e6f4f1] text-xs font-bold text-[#1F7A6E]">
-                    {roleProfile.initials}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">
-                      {roleProfile.name}
-                    </div>
-                    <div className="text-[11px] capitalize text-white/45">
-                      {role}
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-white/45">
-                    {t("Switch")}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-white/60 hover:bg-white/5 hover:text-white"
-                >
-                  <Icon name="logout" size={15} />
-                  <span>{t("Sign out")}</span>
-                </button>
-              </div>
-            </aside>
-          )}
-
-          {/* Clicking anywhere on the main screen auto-hides the sidebar without blocking clicks */}
-          <main
-            onClick={() => {
-              if (sidebarOpen) setSidebarOpen(false);
-            }}
-            className="min-w-0 flex-1"
-          >
-            <div className="p-4 pb-28 md:p-8 lg:pb-8">
-              {screen === "dashboard" && (
-                <Dashboard
-                  data={data}
-                  staffName={staff.name}
-                  setScreen={setScreen}
-                />
-              )}
-              {screen === "receiving" && (
-                <Receiving
-                  data={data}
-                  role={role}
-                  branchName={branchName}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "inventory" && (
-                <Inventory
-                  data={data}
-                  role={role}
-                  permissions={activePermissions}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "categories" && <CategoriesPage notify={setToast} />}
-              {screen === "cashier" && (
-                <Cashier
-                  data={data}
-                  role={role}
-                  permissions={activePermissions}
-                  registerId={registerId}
-                  branchName={branchName}
-                  onRegisterChange={updateRegister}
-                  onBranchChange={updateBranch}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "expenses" && (
-                <Expenses
-                  data={data}
-                  role={role}
-                  permissions={activePermissions}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "merchants" && (
-                <Merchants
-                  data={data}
-                  role={role}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "reports" && (
-                <Reports
-                  data={data}
-                  role={role}
-                  permissions={activePermissions}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "history" && (
-                <ActivityHistory
-                  data={data}
-                  role={role}
-                  permissions={activePermissions}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "staff" && (
-                <StaffAccounts
-                  data={data}
-                  role={role}
-                  onData={setData}
-                  notify={setToast}
-                />
-              )}
-              {screen === "sessions" && (
-                <SessionControl
-                  data={data}
-                  onSwitch={() => setShowLogin(true)}
-                  onSignOut={handleSignOut}
-                />
-              )}
-              {screen === "hardware" && (
-                <HardwareSetup
-                  role={role}
-                  registerId={registerId}
-                  branchName={branchName}
-                  onRegisterChange={updateRegister}
-                  onBranchChange={updateBranch}
-                  notify={setToast}
-                />
-              )}
+        {/* Permanent full-height desktop sidebar with logo at the top */}
+        <aside className="pos-bar fixed inset-y-0 left-0 z-30 hidden w-[236px] flex-col pl-4 pr-0 text-white lg:flex">
+          <div className="flex flex-none items-center gap-3 px-2 pb-2 pr-4 pt-5">
+            <div className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-[#2A9D8F] text-white shadow-xs">
+              <Icon name="trend" />
             </div>
-          </main>
-        </div>
+            <div className="min-w-0">
+              <div className="font-display text-[19px] leading-none text-white">
+                Nova POS
+              </div>
+              <div className="mt-1 truncate text-[10px] font-semibold uppercase tracking-[.18em] text-[#99f6e4]">
+                {branchName}
+              </div>
+            </div>
+          </div>
 
-        <div className="fixed inset-x-3 bottom-3 z-40 flex gap-1.5 overflow-x-auto rounded-2xl bg-[#0F292E] p-2 text-white shadow-xl lg:hidden">
+          <nav className="pos-sidebar-nav min-h-0 flex-1 space-y-0.5 overflow-y-auto py-5">
+            {nav.filter(canOpen).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setScreen(item.id)}
+                className={`pos-nav-item ${screen === item.id ? "active" : ""}`}
+              >
+                <Icon name={item.id} size={17} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="mr-4 space-y-1 border-t border-white/15 pb-3 pt-2.5">
+            <button
+              type="button"
+              onClick={() => setLanguage(language === "en" ? "am" : "en")}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"
+              aria-label={
+                language === "en" ? "Switch to Amharic" : "Switch to English"
+              }
+            >
+              <span>Language</span>
+              <span className="flex items-center gap-1 font-bold">
+                <span
+                  className={language === "en" ? "text-white" : "text-white/50"}
+                >
+                  EN
+                </span>
+                <span className="text-white/35">/</span>
+                <span
+                  className={language === "am" ? "text-white" : "text-white/50"}
+                >
+                  አማ
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLogin(true)}
+              className="flex w-full items-center gap-3 rounded-xl p-1.5 text-left hover:bg-white/10"
+            >
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-white text-xs font-bold text-[#0F292E]">
+                {roleProfile.initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium text-white">
+                  {roleProfile.name}
+                </div>
+                <div className="text-[11px] capitalize text-white/60">
+                  {role}
+                </div>
+              </div>
+              <span className="text-[10px] text-white/60">{t("Switch")}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs text-white/70 hover:bg-white/10 hover:text-white"
+            >
+              <Icon name="logout" size={15} />
+              <span>{t("Sign out")}</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Main workspace offset for fixed header and fixed desktop sidebar */}
+        <main className="min-h-screen pt-[60px] lg:pl-[236px] lg:pt-[64px]">
+          <div className="p-4 pb-28 md:p-8 lg:pb-8">
+            {screen === "dashboard" && (
+              <Dashboard
+                data={data}
+                staffName={staff.name}
+                setScreen={setScreen}
+              />
+            )}
+            {screen === "receiving" && (
+              <Receiving
+                data={data}
+                role={role}
+                branchName={branchName}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "inventory" && (
+              <Inventory
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "categories" && <CategoriesPage notify={setToast} />}
+            {screen === "cashier" && (
+              <Cashier
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                registerId={registerId}
+                branchName={branchName}
+                onRegisterChange={updateRegister}
+                onBranchChange={updateBranch}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "expenses" && (
+              <Expenses
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "merchants" && (
+              <Merchants
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "reports" && (
+              <Reports
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "history" && (
+              <ActivityHistory
+                data={data}
+                role={role}
+                permissions={activePermissions}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "staff" && (
+              <StaffAccounts
+                data={data}
+                role={role}
+                onData={setData}
+                notify={setToast}
+              />
+            )}
+            {screen === "sessions" && (
+              <SessionControl
+                data={data}
+                onSwitch={() => setShowLogin(true)}
+                onSignOut={handleSignOut}
+              />
+            )}
+            {screen === "hardware" && (
+              <HardwareSetup
+                role={role}
+                registerId={registerId}
+                branchName={branchName}
+                onRegisterChange={updateRegister}
+                onBranchChange={updateBranch}
+                notify={setToast}
+              />
+            )}
+          </div>
+        </main>
+
+        {/* Mobile bottom navigation */}
+        <div className="pos-bar fixed inset-x-3 bottom-3 z-40 flex gap-1.5 overflow-x-auto rounded-2xl p-2 text-white shadow-xl lg:hidden">
           {nav.filter(canOpen).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setScreen(item.id)}
               className={`flex h-12 min-w-[76px] flex-none flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 ${
-                screen === item.id ? "bg-[#2A9D8F] text-white" : "text-white/65"
+                screen === item.id ? "pos-mobile-tab-active" : "text-white/70"
               }`}
             >
               <Icon name={item.id} size={17} />
@@ -1290,7 +1258,6 @@ export default function App() {
     </LanguageContext.Provider>
   );
 }
-
 // ============================================================================
 // BRAND-STYLED SPLIT LOGIN PAGE (NOVA POS TEAL THEME)
 // ============================================================================
