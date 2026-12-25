@@ -40,6 +40,24 @@ export type LabelData = {
   color?: string;
 };
 
+type QzSecurity = {
+  setCertificatePromise(
+    handler: (
+      resolve: (certificate: string) => void,
+      reject: (error?: unknown) => void,
+    ) => void,
+  ): void;
+  setSignatureAlgorithm(algorithm: string): void;
+  setSignaturePromise(
+    handler: (
+      toSign: string,
+    ) => (
+      resolve: (signature: string) => void,
+      reject: (error?: unknown) => void,
+    ) => void,
+  ): void;
+};
+
 const storageKey = "mewi-trading-hardware";
 const DRAWER_KICK_HEX = "1B700019FA1B700119FA";
 
@@ -78,7 +96,52 @@ export function hardwareConnected() {
   return qz.websocket.isActive();
 }
 
+let securityConfigured = false;
+
+function configureQzSecurity() {
+  if (securityConfigured) return;
+  securityConfigured = true;
+
+  const security = (qz as typeof qz & { security: QzSecurity }).security;
+
+  security.setCertificatePromise((resolve, reject) => {
+    fetch("/digital-certificate.txt", {
+      cache: "no-store",
+      headers: { "Content-Type": "text/plain" },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(res.statusText || "Certificate not found");
+        return res.text();
+      })
+      .then((text) => {
+        if (!text.includes("BEGIN CERTIFICATE")) {
+          throw new Error("digital-certificate.txt is missing or invalid");
+        }
+        resolve(text);
+      })
+      .catch(reject);
+  });
+
+  security.setSignatureAlgorithm("SHA512"); // For QZ Tray 2.1+
+
+  security.setSignaturePromise((toSign) => (resolve, reject) => {
+    fetch("/api/qz-sign", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: toSign }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(res.statusText || "Signing failed");
+        return res.text();
+      })
+      .then((sig) => resolve(sig.trim()))
+      .catch(reject);
+  });
+}
+
 export async function connectHardware() {
+  configureQzSecurity();
   if (!qz.websocket.isActive()) {
     await qz.websocket.connect({ retries: 2, delay: 1 });
   }
